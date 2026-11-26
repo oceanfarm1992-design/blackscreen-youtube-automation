@@ -340,6 +340,24 @@ ACESTEP_FORMATS = ("short",)
 ACESTEP_STYLE = "cozy candlelit study ambience, soft felt piano and warm cello"
 
 
+# ---- Scene images: a FLUX schnell scene per video (scripts/scene_image.py),
+# animated by our own code. Not switched on for uploads yet (no SCENE_FORMATS):
+# a manual test run with "scenes" = true uses them without uploading.
+SCENE_PROMPTS = {
+    "candlelit_study": "cozy warm interior: a cozy candlelit study with leather books, a writing desk and a fireplace",
+    "leaded_glass_rain": "cozy warm interior: rain on an old leaded-glass window of a cozy library at dusk",
+    "quiet_scriptorium": "cozy warm interior: a quiet medieval scriptorium with tall windows and manuscripts on desks",
+    "tavern_hearth": "cozy warm interior: a warm fantasy tavern interior with a big crackling hearth and wooden tables",
+    "lantern_ink": "cozy warm interior: a lantern on a desk with ink, quill and old maps at night",
+    "old_library_hush": "cozy warm interior: a grand old library with tall shelves and warm lamp light",
+    "winter_study": "cozy warm interior: a cozy study with a fireplace and snow falling outside the window",
+    "moonlit_manuscript": "cozy warm interior: an open manuscript on a desk lit by moonlight through a window",
+    "hearthside_tales": "cozy warm interior: an armchair beside a glowing hearth with an open storybook",
+    "ink_parchment": "cozy warm interior: close view of an ink pot, quill and parchment by candlelight",
+}
+SCENE_WEATHER = {"leaded_glass_rain": "rain"}
+
+
 DESCRIPTION_FOOTER = (
     "\n\n— {brand} — {tagline}\n\n"
     "\U0001F3A7 Best experienced with headphones or a good speaker at a low volume.\n"

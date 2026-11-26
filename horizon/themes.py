@@ -338,6 +338,24 @@ ACESTEP_STYLE = "nostalgic lo-fi synthwave, warm VHS tape ambience, slow"
 ACESTEP_AMBIENCE = {"vhs_afterglow": "ambience_air", "neon_corridor": "ambience_rain"}
 
 
+# ---- Scene images: a FLUX schnell scene per video (scripts/scene_image.py),
+# animated by our own code. Not switched on for uploads yet (no SCENE_FORMATS):
+# a manual test run with "scenes" = true uses them without uploading.
+SCENE_PROMPTS = {
+    "night_drive": "nostalgic 1980s night photography: an empty highway at night seen through a car windshield with distant city lights",
+    "empty_parking_structure": "nostalgic 1980s night photography: an empty concrete parking structure at night with flickering lights",
+    "forgotten_mall": "nostalgic 1980s night photography: an empty 1990s shopping mall at night with dim neon and palm trees",
+    "static_transmission": "nostalgic 1980s night photography: an old CRT television glowing with static in a dark room",
+    "rain_interstate": "nostalgic 1980s night photography: a rain-soaked interstate at night with blurred red and white lights",
+    "suburban_hush": "nostalgic 1980s night photography: a quiet suburban street at night with streetlights and parked cars",
+    "vhs_afterglow": "nostalgic 1980s night photography: a retro bedroom at dusk with VHS tapes and a glowing old television",
+    "neon_corridor": "nostalgic 1980s night photography: a narrow city alley with glowing neon signs reflecting on wet pavement",
+    "last_broadcast": "nostalgic 1980s night photography: a radio tower on a hill at night against a deep blue sky",
+    "overpass_3am": "nostalgic 1980s night photography: a concrete highway overpass at 3am with orange sodium lights",
+}
+SCENE_WEATHER = {"rain_interstate": "rain", "neon_corridor": "rain"}
+
+
 DESCRIPTION_FOOTER = (
     "\n\n— {brand} — {tagline}\n\n"
     "\U0001F3A7 Best experienced with headphones or a good speaker at a low volume.\n"

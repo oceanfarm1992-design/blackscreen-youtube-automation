@@ -52,6 +52,9 @@ on:
       longs:
         description: "Test only: number of long-forms (0 = full daily batch)"
         default: "0"
+      scenes:
+        description: "Test only: 'true' gives Shorts an AI scene image even on channels not switched on yet"
+        default: "false"
 
 # Least privilege: the auto-injected GITHUB_TOKEN only ever needs to read the
 # repo (checkout). Uploads use the YT_* secrets, not this token.
@@ -216,6 +219,7 @@ jobs:
           # Optional: a unique FLUX schnell scene image per video on channels that
           # opt in (themes.SCENE_FORMATS); unset = the generated-cloud animation.
           REPLICATE_API_KEY: ${{ secrets.REPLICATE_API_KEY }}
+          SCENE_TEST: ${{ github.event.inputs.scenes || 'false' }}
           HOURS: ${{ github.event.inputs.hours }}
         run: |
           for n in "$SHORTS" "$LONGS" "$HOURS"; do

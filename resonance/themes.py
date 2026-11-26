@@ -360,6 +360,24 @@ ACESTEP_STYLE = "meditation music, healing ambient pads, slow and spacious"
 ACESTEP_AMBIENCE = {"pink_noise_veil": "pink_noise", "cellular_renewal": "ambience_air"}
 
 
+# ---- Scene images: a FLUX schnell scene per video (scripts/scene_image.py),
+# animated by our own code. Not switched on for uploads yet (no SCENE_FORMATS):
+# a manual test run with "scenes" = true uses them without uploading.
+SCENE_PROMPTS = {
+    "still_water": "serene spiritual photography: a perfectly still lake at dawn with soft mist and reflections",
+    "crown_light": "serene spiritual photography: golden light rays breaking through clouds above a mountain peak",
+    "root_anchor": "serene spiritual photography: an ancient tree with massive roots on a mossy forest floor",
+    "heart_bloom": "serene spiritual photography: a lotus flower blooming on a calm pond in soft pink light",
+    "third_eye_drift": "serene spiritual photography: a violet starry sky over a quiet desert at night",
+    "cellular_renewal": "serene spiritual photography: sunlight filtering through green leaves after rain",
+    "miracle_tone": "serene spiritual photography: a peaceful green valley with a gentle river in golden light",
+    "singing_bowl_sanctuary": "serene spiritual photography: a Tibetan singing bowl on a wooden floor in a sunlit meditation hall",
+    "theta_gateway": "serene spiritual photography: a stone archway opening onto a misty sea at sunrise",
+    "pink_noise_veil": "serene spiritual photography: a soft veil of pink mist over a calm sea at dawn",
+}
+SCENE_WEATHER = {}
+
+
 DESCRIPTION_FOOTER = (
     "\n\n— {brand} — {tagline}\n\n"
     "\U0001F3A7 Best experienced with headphones or a good speaker at a low volume.\n"

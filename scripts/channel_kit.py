@@ -600,11 +600,13 @@ def add_making_of(meta_path, audio_info_path, video_info_path):
 
 
 def scene_wanted(T, fmt, env=None):
-    """Use a generated scene image for this upload? Only for formats the
-    channel opted in (themes.SCENE_FORMATS) and only with a Replicate key."""
+    """Use a generated scene image for this upload? Only with a Replicate key,
+    and only for formats the channel opted in (themes.SCENE_FORMATS) -- or for
+    a Short on a manual test run with the workflow's "scenes" input (SCENE_TEST)."""
     env = os.environ if env is None else env
     key = env.get("REPLICATE_API_KEY") or env.get("REPLICATE_API_TOKEN")
-    return fmt in getattr(T, "SCENE_FORMATS", ()) and bool(key)
+    testing = env.get("SCENE_TEST", "").lower() == "true" and fmt == "short"
+    return bool(key) and (fmt in getattr(T, "SCENE_FORMATS", ()) or testing)
 
 
 def scene_prompt(T, theme):

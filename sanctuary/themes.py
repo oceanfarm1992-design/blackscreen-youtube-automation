@@ -365,6 +365,24 @@ ACESTEP_STYLE = "space ambient, sci-fi soundscape, slow synth pads"
 ACESTEP_BED_DEFAULT = "ambience_air"
 
 
+# ---- Scene images: a FLUX schnell scene per video (scripts/scene_image.py),
+# animated by our own code. Not switched on for uploads yet (no SCENE_FORMATS):
+# a manual test run with "scenes" = true uses them without uploading.
+SCENE_PROMPTS = {
+    "sleeper_drift": "cinematic science fiction: the dim quiet interior of a sleeper spaceship drifting through deep space",
+    "nebula_watch": "cinematic science fiction: a large spaceship observation window looking out at a colourful nebula",
+    "station_hum": "cinematic science fiction: the softly lit corridor of a quiet space station at night",
+    "cryo_bay": "cinematic science fiction: a cold blue cryo-sleep bay with frosted pods in a spaceship",
+    "observatory_deck": "cinematic science fiction: a space observatory deck with a huge window onto a ringed planet",
+    "ion_trail": "cinematic science fiction: a glowing blue ion engine trail across a starfield",
+    "long_dark": "cinematic science fiction: a lone spaceship lit faintly against the vast dark of space",
+    "starlight_convergence": "cinematic science fiction: streams of starlight converging toward a bright distant galaxy",
+    "zero_g_drift": "cinematic science fiction: floating weightless through a calm spaceship cabin with Earth in the window",
+    "signal_lost": "cinematic science fiction: a dark spaceship control room with dim screens and a distant planet",
+}
+SCENE_WEATHER = {}
+
+
 DESCRIPTION_FOOTER = (
     "\n\n— {brand} — {tagline}\n\n"
     "\U0001F3A7 Best experienced with headphones or a good speaker at a low volume.\n"

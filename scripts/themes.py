@@ -739,6 +739,43 @@ ACESTEP_AMBIENCE = {"indian": "ambience_air", "night": "ambience_night",
                     "waterfall": "stream", "forest": "ambience_meadow"}
 
 
+# ---- Scene images: a FLUX schnell scene per video (scripts/scene_image.py),
+# animated by our own code. Not switched on for uploads yet (no SCENE_FORMATS):
+# a manual test run with "scenes" = true uses them without uploading.
+SCENE_PROMPTS = {
+    "rain": "a calm, peaceful place for sleep: a dark cozy bedroom window at night with rain streaming down the glass, soft city lights blurred beyond",
+    "waterfall": "a calm, peaceful place for sleep: a tall waterfall pouring into a calm pool in a misty mountain forest",
+    "forest": "a calm, peaceful place for sleep: a lush green forest with sunbeams through tall trees and soft moss",
+    "sleeping": "a calm, peaceful place for sleep: a calm moonlit sky over a still lake and distant hills",
+    "indian": "a calm, peaceful place for sleep: an ancient Indian temple courtyard with oil lamps glowing beside a quiet lotus pond",
+    "romantic": "a calm, peaceful place for sleep: a candlelit table for two by a window overlooking a softly lit city",
+    "romantic_night": "a calm, peaceful place for sleep: a rooftop terrace with string lights under a starry night sky",
+    "gamma_focus": "a calm, peaceful place for sleep: a minimalist desk by a large window with soft daylight and a single plant",
+    "528hz_sleep": "a calm, peaceful place for sleep: a serene night sky full of stars above a calm sea",
+    "delta_sleep": "a calm, peaceful place for sleep: a dark peaceful bedroom with moonlight falling across soft white sheets",
+    "432hz_relax": "a calm, peaceful place for sleep: a calm turquoise lagoon at dusk with gentle ripples",
+    "rain_drops": "a calm, peaceful place for sleep: close view of raindrops on a window pane with soft blurred green garden behind",
+    "solfeggio_heal": "a calm, peaceful place for sleep: a peaceful meditation room with candles and soft drapes in warm light",
+    "solfeggio_spirit": "a calm, peaceful place for sleep: a glowing aurora over snowy mountains and a frozen lake",
+    "solfeggio_deepsleep": "a calm, peaceful place for sleep: a deep blue night sky with a crescent moon over still water",
+    "om_136": "a calm, peaceful place for sleep: a Himalayan monastery on a cliff above a sea of clouds",
+    "963hz_awakening": "a calm, peaceful place for sleep: sunrise light breaking over mountain peaks above the clouds",
+    "852hz_intuition": "a calm, peaceful place for sleep: a violet twilight sky over a quiet mountain lake",
+    "rooftop_rain": "a calm, peaceful place for sleep: rain falling on old terracotta rooftops at night with warm windows glowing",
+    "741hz_clarity": "a calm, peaceful place for sleep: a crystal clear alpine lake reflecting snowy peaks",
+    "ocean": "a calm, peaceful place for sleep: gentle ocean waves rolling onto a quiet sandy beach",
+    "fireplace": "a calm, peaceful place for sleep: a crackling stone fireplace in a cozy dark living room with a soft armchair",
+    "thunderstorm": "a calm, peaceful place for sleep: a dark sky over open fields with distant lightning and heavy rain",
+    "brown_noise": "a calm, peaceful place for sleep: a soft warm-toned abstract landscape of rolling sand dunes at dusk",
+    "white_noise": "a calm, peaceful place for sleep: soft snowfall over a quiet pine forest",
+    "pink_noise": "a calm, peaceful place for sleep: a soft pink sunset sky over gentle calm water",
+    "wind": "a calm, peaceful place for sleep: wind blowing through tall grass on an open hillside under moving clouds",
+    "night": "a calm, peaceful place for sleep: a quiet summer night meadow with fireflies and a starry sky",
+    "stream": "a calm, peaceful place for sleep: a clear gentle stream flowing over smooth stones through a green forest",
+}
+SCENE_WEATHER = {"rain": "rain", "rooftop_rain": "rain", "thunderstorm": "rain", "rain_drops": "rain"}
+
+
 DESCRIPTION_FOOTER = (
     "\n\n— {brand} — {tagline}\n\n"
     "\U0001F3A7 Best experienced with headphones at a low, comfortable volume.\n"

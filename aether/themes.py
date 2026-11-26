@@ -481,6 +481,29 @@ ACESTEP_FORMATS = ("short",)
 ACESTEP_STYLE = "dark ambient, cinematic drone, slow evolving textures"
 
 
+# ---- Scene images: a FLUX schnell scene per video (scripts/scene_image.py),
+# animated by our own code. Not switched on for uploads yet (no SCENE_FORMATS):
+# a manual test run with "scenes" = true uses them without uploading.
+SCENE_PROMPTS = {
+    "void_drone": "dark atmospheric fantasy art: an endless dark cosmic void with faint distant stars and drifting ash",
+    "abyssal_silence": "dark atmospheric fantasy art: a dark deep-sea abyss with faint blue light filtering down",
+    "ember_focus": "dark atmospheric fantasy art: a dim stone room lit by glowing embers in an iron brazier",
+    "cosmic_drift": "dark atmospheric fantasy art: a vast purple nebula drifting slowly through deep space",
+    "creative_flow": "dark atmospheric fantasy art: a dark writer's desk by a rain-streaked gothic window, a single candle",
+    "shadow_ink": "dark atmospheric fantasy art: an old desk with ink, quill and parchment in deep shadow and candlelight",
+    "calm_the_night": "dark atmospheric fantasy art: a dark forest under a full moon with soft mist between the trees",
+    "slumber_of_ash": "dark atmospheric fantasy art: a quiet landscape of soft grey ash and dim embers at night",
+    "ethereal_ruins": "dark atmospheric fantasy art: ancient misty stone ruins under a pale moon",
+    "ember_solitude": "dark atmospheric fantasy art: a lone campfire burning low in a dark empty valley",
+    "markov_chamber": "dark atmospheric fantasy art: a vast dark stone chamber with faint shafts of light",
+    "ash_rain_wind": "dark atmospheric fantasy art: ash falling like rain over a dark windswept moor",
+    "black_hole": "dark atmospheric fantasy art: a black hole with a glowing accretion disk in deep space",
+    "monastic_echoes": "dark atmospheric fantasy art: a candlelit gothic monastery cloister at night",
+    "obsidian_tower": "dark atmospheric fantasy art: a tall black obsidian tower under a stormy dark sky",
+}
+SCENE_WEATHER = {"ash_rain_wind": "rain"}
+
+
 DESCRIPTION_FOOTER = (
     "\n\n— {brand} — {tagline}\n\n"
     "\U0001F3A7 Best experienced with headphones or a good speaker at a low volume.\n"

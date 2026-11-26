@@ -50,6 +50,9 @@ on:
       longs:
         description: "Test only: number of features (0 = full daily batch)"
         default: "0"
+      scenes:
+        description: "Test only: 'true' gives Shorts an AI scene image even on channels not switched on yet"
+        default: "false"
 
 permissions:
   contents: read
@@ -209,6 +212,7 @@ jobs:
           # Optional: a unique FLUX schnell scene image per video on channels that
           # opt in (themes.SCENE_FORMATS); unset = the generated-cloud animation.
           REPLICATE_API_KEY: ${{ secrets.REPLICATE_API_KEY }}
+          SCENE_TEST: ${{ github.event.inputs.scenes || 'false' }}
           HOURS: ${{ github.event.inputs.hours }}
         run: |
           for n in "$SHORTS" "$LONGS" "$HOURS"; do

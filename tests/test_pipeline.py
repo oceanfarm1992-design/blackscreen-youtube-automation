@@ -1024,3 +1024,34 @@ def test_made_for_this_video_names_the_ai_scene():
 def test_every_channel_workflow_passes_the_replicate_key(wf):
     text = open(os.path.join(ROOT, ".github", "workflows", wf), encoding="utf-8").read()
     assert "REPLICATE_API_KEY: ${{ secrets.REPLICATE_API_KEY }}" in text
+
+
+def test_every_channel_has_a_scene_for_every_theme():
+    for folder in ALL:
+        T = THEMES[folder]
+        assert set(T.SCENE_PROMPTS) == {t["key"] for t in T.THEMES}, folder
+        for key, prompt in T.SCENE_PROMPTS.items():
+            assert 25 < len(prompt) < 200, (folder, key)
+            assert not re.search(r"\d+\s*hz|binaural|solfeggio", prompt, re.I), (folder, key)
+        for key, w in getattr(T, "SCENE_WEATHER", {}).items():
+            assert key in T.SCENE_PROMPTS and w == "rain"
+
+
+def test_scene_test_switch_is_for_manual_short_tests_only():
+    T = THEMES["hearth"]                       # not switched on for uploads
+    env = {"REPLICATE_API_KEY": "k"}
+    assert not K.scene_wanted(T, "short", env)
+    assert K.scene_wanted(T, "short", dict(env, SCENE_TEST="true"))
+    assert not K.scene_wanted(T, "long", dict(env, SCENE_TEST="true"))
+    assert not K.scene_wanted(T, "short", {"SCENE_TEST": "true"})       # still needs the key
+
+
+@pytest.mark.parametrize("wf", sorted(f for f in os.listdir(os.path.join(ROOT, ".github", "workflows"))
+                                      if f.startswith("publish")))
+def test_scenes_test_input_defaults_off(wf):
+    import yaml
+    doc = yaml.safe_load(open(os.path.join(ROOT, ".github", "workflows", wf), encoding="utf-8"))
+    on = doc.get("on", doc.get(True))
+    assert on["workflow_dispatch"]["inputs"]["scenes"]["default"] == "false"
+    text = open(os.path.join(ROOT, ".github", "workflows", wf), encoding="utf-8").read()
+    assert "SCENE_TEST: ${{ github.event.inputs.scenes || 'false' }}" in text
