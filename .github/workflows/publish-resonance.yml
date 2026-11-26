@@ -200,6 +200,67 @@ jobs:
             echo "::warning::ACE-Step not ready -- Shorts use the synth this run."
           fi
 
+      # ---- AI scene pictures: our own imagee repo first (free), Replicate as backup ----
+      # oceanfarm1992-design/imagee (SDXS-512 + Real-ESRGAN, CPU) makes the pictures
+      # in this run; scene_image.py asks Replicate only for pictures imagee didn't
+      # deliver. Set up only when this run will use scene pictures. Every step may
+      # fail without failing the run.
+      - name: "Scenes: needed this run?"
+        id: scenes
+        env:
+          SCENE_TEST: ${{ github.event.inputs.scenes || 'false' }}
+        run: echo "needed=$(python scripts/scenes_needed.py resonance)" >> "$GITHUB_OUTPUT"
+
+      - name: "imagee: get the image generator (our own repo)"
+        if: steps.scenes.outputs.needed == 'true'
+        continue-on-error: true
+        uses: actions/checkout@v7
+        with:
+          repository: oceanfarm1992-design/imagee
+          ref: main
+          path: imagee
+          persist-credentials: false
+
+      - name: "imagee: restore models"
+        id: imagee-models
+        if: steps.scenes.outputs.needed == 'true'
+        continue-on-error: true
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cache/huggingface
+            ~/.cache/upscaler
+          key: imagee-sdxs-512-0.9-realesrgan-x2-v1
+
+      - name: "imagee: install + test picture"
+        id: imagee
+        if: steps.scenes.outputs.needed == 'true'
+        continue-on-error: true
+        run: |
+          python -m venv ~/.imagee-venv          # its own torch stack, apart from ours
+          ~/.imagee-venv/bin/pip install -q -r imagee/requirements.txt
+          # For the record: the image model's licence, as its model card states it.
+          curl -fsS https://huggingface.co/api/models/IDKiro/sdxs-512-0.9 \
+            | python -c "import json,sys; d=json.load(sys.stdin); print('SDXS-512 licence:', (d.get('cardData') or {}).get('license'))" \
+            || echo "SDXS-512 licence: model card not reachable"
+          # One small test picture: downloads the models on the first run and
+          # proves the generator works before any video depends on it.
+          ~/.imagee-venv/bin/python imagee/generate.py --prompt "a quiet green valley" \
+            --size 1920x1080 --seed 1 --out "$RUNNER_TEMP/imagee-test"
+          echo "IMAGEE_PY=$HOME/.imagee-venv/bin/python" >> "$GITHUB_ENV"
+          echo "IMAGEE_DIR=$PWD/imagee" >> "$GITHUB_ENV"
+          echo "imagee ready: scene pictures come from our own image repo this run."
+
+      - name: "imagee: save models"
+        if: steps.scenes.outputs.needed == 'true' && steps.imagee.outcome == 'success' && steps.imagee-models.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ~/.cache/huggingface
+            ~/.cache/upscaler
+          key: imagee-sdxs-512-0.9-realesrgan-x2-v1
+
       - name: Produce video(s) + QC
         # Inputs arrive as env vars -- never pasted into the script text -- so a
         # crafted workflow_dispatch value can't inject shell commands.
@@ -212,8 +273,8 @@ jobs:
           # Optional: a free OpenRouter model writes each upload's opening
           # description paragraph (scripts/llm_copy.py). Unset = standard text.
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-          # Optional: a unique FLUX schnell scene image per video on channels that
-          # opt in (themes.SCENE_FORMATS); unset = the generated-cloud animation.
+          # Backup picture source: FLUX schnell on Replicate, for any scene picture
+          # our imagee repo didn't deliver (themes.SCENE_FORMATS / test runs).
           REPLICATE_API_KEY: ${{ secrets.REPLICATE_API_KEY }}
           SCENE_TEST: ${{ github.event.inputs.scenes || 'false' }}
         run: |

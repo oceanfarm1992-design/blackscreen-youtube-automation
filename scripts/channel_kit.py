@@ -575,8 +575,8 @@ def making_of(audio, video):
         weather = [{"rain": "soft rain", "mist": "drifting mist",
                     "motes": _MOTES.get(video.get("topic"), _MOTES["neutral"])}.get(w, w)
                    for w in st.get("weather") or []]
-        visual = (f"visuals: {st['images']} scene images made just for this video with FLUX "
-                  f"schnell, an AI image model ({video.get('scene_prompt', 'a calm landscape')}), "
+        visual = (f"visuals: {st['images']} scene images made just for this video with "
+                  f"{_models_text(video)} ({video.get('scene_prompt', 'a calm landscape')}), "
                   f"turned by our own code into {st['shots']} shots of about "
                   f"{st['shot_seconds']} seconds, each with its own camera move and light")
         if lights:
@@ -591,8 +591,8 @@ def making_of(audio, video):
         layer = video.get("layer")
         words = _MOTES.get(video.get("topic"), _MOTES["neutral"]) if layer == "motes" else \
             _LAYERS.get(layer, "slow light")
-        visual = (f"visuals: a scene image made just for this video with FLUX schnell, an AI "
-                  f"image model ({video.get('scene_prompt', 'a calm landscape')}), animated by "
+        visual = (f"visuals: a scene image made just for this video with {_models_text(video)} "
+                  f"({video.get('scene_prompt', 'a calm landscape')}), animated by "
                   f"our own code with a slow camera drift and {words}")
         if video.get("glow"):
             visual += " and a wandering warm light"
@@ -711,13 +711,21 @@ def ai_test(env=None):
     return env.get("SCENE_TEST", "").lower() == "true"
 
 
+def scenes_planned(T, env=None):
+    """Will any upload of this channel want scene images on this run?"""
+    return bool(getattr(T, "SCENE_FORMATS", ())) or ai_test(env)
+
+
 def scene_wanted(T, fmt, env=None):
-    """Use generated scene images for this upload? Only with a Replicate key,
-    and only for formats the channel opted in (themes.SCENE_FORMATS) -- or on
-    a manual test run (ai_test)."""
+    """Use generated scene images for this upload? Only when a picture source
+    is ready (our imagee repo, or a Replicate key as backup), and only for
+    formats the channel opted in (themes.SCENE_FORMATS) -- or on a manual
+    test run (ai_test)."""
+    import scene_image
     env = os.environ if env is None else env
-    key = env.get("REPLICATE_API_KEY") or env.get("REPLICATE_API_TOKEN")
-    return bool(key) and (fmt in getattr(T, "SCENE_FORMATS", ()) or ai_test(env))
+    source = scene_image.imagee_ready(env) or env.get("REPLICATE_API_KEY") or \
+        env.get("REPLICATE_API_TOKEN")
+    return bool(source) and (fmt in getattr(T, "SCENE_FORMATS", ()) or ai_test(env))
 
 
 def scene_prompt(T, theme):
@@ -763,17 +771,14 @@ def render_story(T, theme, seed, variant, stem, count=STORY_IMAGES):
     time and season, different framings). Returns (make_animated_video args,
     image paths); ([], []) keeps the generated-cloud animation (fewer than 2
     pictures came back)."""
-    pngs = []
-    for i in range(count):
-        png = f"{stem}_scene{i}.png"
-        try:
-            run([sys.executable, os.path.join(SCRIPTS, "scene_image.py"),
-                 "--prompt", scene_prompt(T, theme), "--aspect", "16:9", "--shot", str(i),
-                 "--seed", str(seed), "--out", png, "--info", info_path(png)]
-                + variant + scene_options(T))
-            pngs.append(png)
-        except subprocess.CalledProcessError:
-            print(f"  ! scene image {i + 1} failed")
+    try:
+        run([sys.executable, os.path.join(SCRIPTS, "scene_image.py"),
+             "--prompt", scene_prompt(T, theme), "--aspect", "16:9", "--shots", str(count),
+             "--seed", str(seed), "--out", f"{stem}_scene{{i}}.png",
+             "--info", f"{stem}_scene{{i}}_info.json"] + variant + scene_options(T))
+    except subprocess.CalledProcessError:
+        print("  ! scene images failed")
+    pngs = [f"{stem}_scene{i}.png" for i in range(count) if os.path.exists(f"{stem}_scene{i}.png")]
     if len(pngs) < 2:
         print("  ! not enough scene images; keeping the generated-cloud animation")
         return [], []
@@ -782,6 +787,24 @@ def render_story(T, theme, seed, variant, stem, count=STORY_IMAGES):
     if getattr(T, "STORY_GRADES", None):
         args += ["--grades", "|".join(T.STORY_GRADES)]
     return args, pngs
+
+
+def scene_record(paths):
+    """What the video's info should say about its pictures: the scene and
+    which image model(s) actually made them."""
+    infos = [_read_info(info_path(p)) for p in paths]
+    models = list(dict.fromkeys(i.get("model") for i in infos if i.get("model")))
+    return {"scene_prompt": next((i.get("scene") for i in infos if i.get("scene")), None),
+            "scene_models": models or None}
+
+
+MODEL_WORDS = {"FLUX schnell": "FLUX schnell, an AI image model",
+               "SDXS-512": "SDXS-512, an open AI image model run by our own image workflow"}
+
+
+def _models_text(video):
+    models = video.get("scene_models") or ["FLUX schnell"]
+    return _and([MODEL_WORDS.get(m, m) for m in models])
 
 
 def best_scene(paths):
@@ -919,7 +942,7 @@ def produce_one(ch, theme, fmt, out_dir, seed, run_date, volume=None, hours=None
          "--topic", T.topic_for(key)] + segment + variant + scene +
         ["--seed", str(seed), "--out", video, "--info", info_path(video)])
     if scene:
-        _merge_info(info_path(video), scene_prompt=_read_info(info_path(scene[1])).get("scene"))
+        _merge_info(info_path(video), **scene_record(story or [scene[1]]))
     vol = ["--volume", str(volume)] if volume else []
     hrs = ["--hours", str(hours)] if hours else []
     ai = ["--ai-music", "--ai-layers", ai_layers] if engine == "acestep" else []

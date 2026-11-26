@@ -1361,3 +1361,114 @@ def test_workflows_allow_time_for_long_ai_runs():
         assert job["timeout-minutes"] >= 240, wf
         art = [s for s in job["steps"] if s.get("name", "").startswith("Keep the rendered")]
         assert art and "_scene*.png" in art[0]["with"]["path"], wf
+
+
+# --------------------------------------------------------------------------- #
+# Scene pictures: our own imagee repo first, Replicate as backup
+
+def _fake_imagee(tmp_path, bad=()):
+    """A stand-in for imagee's generate.py with the same CLI and output."""
+    d = tmp_path / "imagee"
+    d.mkdir()
+    (d / "generate.py").write_text(
+        "import argparse, json, os\n"
+        "import numpy as np\n"
+        "from PIL import Image\n"
+        "ap = argparse.ArgumentParser()\n"
+        "for a in ('--prompt', '--size', '--seed', '--out'): ap.add_argument(a)\n"
+        "a = ap.parse_args()\n"
+        "w, h = map(int, a.size.split('x'))\n"
+        "ps = json.loads(a.prompt); os.makedirs(a.out, exist_ok=True); man = []\n"
+        f"bad = {list(bad)!r}\n"
+        "for i, p in enumerate(ps):\n"
+        "    assert 'no text' not in p\n"
+        "    rng = np.random.default_rng(i)\n"
+        "    arr = np.zeros((h, w, 3), np.uint8) if i in bad else rng.integers(0, 255, (h, w, 3), dtype=np.uint8)\n"
+        "    name = f'{i + 1:03d}-01-x.png'; Image.fromarray(arr).save(os.path.join(a.out, name))\n"
+        "    man.append({'file': name, 'prompt': p})\n"
+        "json.dump(man, open(os.path.join(a.out, 'manifest.json'), 'w'))\n")
+    return {"IMAGEE_PY": sys.executable, "IMAGEE_DIR": str(d)}
+
+
+def test_imagee_makes_the_pictures_first(tmp_path, monkeypatch):
+    env = _fake_imagee(tmp_path)
+    called = []
+    monkeypatch.setattr(SI, "generate", lambda *a, **k: called.append(a) or b"")
+    got = SI.make_pictures(["a creek", "a creek, low view"], "16:9", [1, 2],
+                           dict(env, REPLICATE_API_KEY="k"))
+    assert [g[1] for g in got] == ["SDXS-512", "SDXS-512"]
+    assert not called                                   # Replicate not needed
+
+
+def test_replicate_fills_in_for_a_failed_imagee_picture(tmp_path, monkeypatch):
+    import io
+    from PIL import Image
+    env = _fake_imagee(tmp_path, bad=(1,))              # picture 2 comes back black
+    buf = io.BytesIO()
+    Image.fromarray(np.random.default_rng(0).integers(0, 255, (768, 1344, 3), dtype=np.uint8)).save(buf, "PNG")
+    asked = []
+    monkeypatch.setattr(SI, "generate", lambda p, a, s, k: asked.append(p) or buf.getvalue())
+    got = SI.make_pictures(["one", "two"], "16:9", [1, 2], dict(env, REPLICATE_API_KEY="k"))
+    assert [g[1] for g in got] == ["SDXS-512", "FLUX schnell"] and asked == ["two"]
+    # imagee broken entirely -> Replicate makes both
+    broken = dict(env, IMAGEE_DIR=str(tmp_path / "missing"), REPLICATE_API_KEY="k")
+    assert [g[1] for g in SI.make_pictures(["a", "b"], "16:9", [1, 2], broken)] == ["FLUX schnell"] * 2
+    # neither source -> nothing (the video keeps the generated-cloud animation)
+    assert SI.make_pictures(["a"], "16:9", [1], {}) == [None]
+
+
+def test_imagee_prompt_drops_useless_negatives():
+    p = SI.build_prompt("a mossy creek", 5, 2)
+    assert SI.NO_TEXT in p and SI.NO_TEXT not in SI.imagee_prompt(p)
+
+
+def test_scenes_work_with_imagee_alone(tmp_path):
+    T = THEMES["manor"]
+    env = dict(_fake_imagee(tmp_path), SCENE_TEST="true")
+    assert K.scene_wanted(T, "long", env) and K.scene_wanted(T, "short", env)
+    assert not K.scene_wanted(T, "long", {"SCENE_TEST": "true"})    # no source at all
+
+
+def test_scene_image_cli_writes_a_story_set(tmp_path):
+    import json
+    import subprocess
+    env = dict(os.environ, **_fake_imagee(tmp_path))
+    env.pop("REPLICATE_API_KEY", None)
+    env.pop("REPLICATE_API_TOKEN", None)
+    subprocess.run([sys.executable, os.path.join(SCRIPTS, "scene_image.py"), "--prompt",
+                    "an old greenhouse among ferns", "--aspect", "16:9", "--shots", "4",
+                    "--seed", "9", "--variant", "2", "--out", str(tmp_path / "s{i}.png"),
+                    "--info", str(tmp_path / "s{i}_info.json")], check=True, env=env)
+    for i in range(4):
+        assert (tmp_path / f"s{i}.png").exists()
+        assert json.loads((tmp_path / f"s{i}_info.json").read_text())["model"] == "SDXS-512"
+    rec = K.scene_record([str(tmp_path / f"s{i}.png") for i in range(4)])
+    assert rec == {"scene_prompt": "an old greenhouse among ferns", "scene_models": ["SDXS-512"]}
+
+
+def test_making_of_names_the_image_model_actually_used():
+    video = {"scene": True, "topic": "water", "scene_prompt": "a creek", "layer": "motes",
+             "scene_models": ["SDXS-512", "FLUX schnell"]}
+    line = K.making_of({}, video)
+    assert "SDXS-512, an open AI image model run by our own image workflow" in line
+    assert "FLUX schnell" in line
+    assert "FLUX" not in K.making_of({}, dict(video, scene_models=["SDXS-512"]))
+
+
+@pytest.mark.parametrize("wf", sorted(f for f in os.listdir(os.path.join(ROOT, ".github", "workflows"))
+                                      if f.startswith("publish")))
+def test_workflows_set_up_imagee_before_producing(wf):
+    import yaml
+    y = yaml.safe_load(open(os.path.join(ROOT, ".github", "workflows", wf)))
+    steps = y["jobs"]["produce"]["steps"]
+    names = [s.get("name", "") for s in steps]
+    need = names.index("Scenes: needed this run?")
+    produce = names.index("Produce video(s) + QC")
+    assert need < names.index("imagee: install + test picture") < produce
+    folder = re.search(r"scenes_needed.py (\w+)", steps[need]["run"]).group(1)
+    assert os.path.exists(os.path.join(ROOT, folder, "themes.py"))
+    for s in steps[need + 1:produce]:
+        if "imagee" in s.get("name", ""):
+            assert s.get("continue-on-error") is True, s["name"]
+            assert "steps.scenes.outputs.needed == 'true'" in s["if"]
+    assert steps[produce]["env"]["REPLICATE_API_KEY"] == "${{ secrets.REPLICATE_API_KEY }}"

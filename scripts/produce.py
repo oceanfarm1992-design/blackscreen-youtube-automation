@@ -199,8 +199,7 @@ def produce_one(theme, fmt, out_dir, hours, seed, run_date, volume=None):
              "--out", meta] + vol + ai)
 
     if fmt_scene:
-        K._merge_info(K.info_path(video),
-                      scene_prompt=K._read_info(K.info_path(fmt_scene[1])).get("scene"))
+        K._merge_info(K.info_path(video), **K.scene_record(story or [fmt_scene[1]]))
     if fmt == "long":
         K.add_chapters(meta, K.info_path(video), hours * 3600)
     K.add_making_of(meta, K.info_path(audio), K.info_path(video))
