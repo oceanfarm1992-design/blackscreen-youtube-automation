@@ -927,3 +927,100 @@ def test_made_for_this_video_goes_above_the_footer(tmp_path):
     desc = _json.loads(mp.read_text(encoding="utf-8"))["description"]
     assert desc.index("Made for this video") < desc.index("\n\n— " + T.BRAND_NAME)
     assert not K.add_making_of(str(tmp_path / "missing.json"), str(ap), str(vp))  # never raises
+
+
+# --------------------------------------------------------------------------- #
+# Scene images (FLUX schnell on Replicate), animated by our own code.
+import scene_image as SI  # noqa: E402
+
+
+def test_scene_prompt_is_unique_per_upload_and_safe():
+    p1 = SI.build_prompt("a mossy creek", 20261201001, variant=5)
+    p2 = SI.build_prompt("a mossy creek", 20261208001, variant=6)
+    assert p1 != p2 and "a mossy creek" in p1
+    for p in (p1, p2):
+        assert "no people" in p and "no text" in p and "no watermark" in p
+    framings = {SI.build_prompt("x", 7, v).split(" of ")[0] for v in range(12)}
+    assert len(framings) == len(SI.FRAMINGS)                 # every framing gets used
+    # no contradictions with what the theme already says
+    tw = SI.build_prompt("an old greenhouse at twilight", 9, 3)
+    assert not any(t in tw for t in SI.TIMES)
+    meadow = SI.build_prompt("a wildflower meadow", 9, 3)
+    assert not any(x in meadow for x in SI.SEASONS)
+
+
+def test_scene_images_are_checked_before_use():
+    import io as _io
+    from PIL import Image
+    def png(w, h, fill=None):
+        a = (np.random.default_rng(0).random((h, w, 3)) * 255).astype(np.uint8) if fill is None \
+            else np.full((h, w, 3), fill, np.uint8)
+        b = _io.BytesIO(); Image.fromarray(a).save(b, "PNG"); return b.getvalue()
+    assert SI.check_image(png(768, 1344), "9:16") == []
+    assert SI.check_image(png(1344, 768), "9:16")             # wrong orientation
+    assert SI.check_image(png(768, 1344, 0), "9:16")          # blacked out by the safety filter
+    assert SI.check_image(png(300, 500), "9:16")              # too small
+    assert SI.check_image(b"not an image", "9:16")
+
+
+def test_scene_generation_polls_until_done(monkeypatch):
+    calls = []
+
+    def fake_call(url, key, body=None):
+        calls.append(url)
+        if body is not None:
+            return {"status": "starting", "urls": {"get": "https://api/x"}}
+        return {"status": "succeeded", "output": ["https://img/x.png"]}
+
+    class Resp:
+        def __init__(self, *a, **k): pass
+        def read(self): return b"PNGDATA"
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+    monkeypatch.setattr(SI, "_call", fake_call)
+    monkeypatch.setattr(SI.time, "sleep", lambda s: None)
+    monkeypatch.setattr(SI.urllib.request, "urlopen", lambda *a, **k: Resp())
+    assert SI.generate("p", "9:16", 1, "k") == b"PNGDATA"
+    assert calls == [SI.API, "https://api/x"]
+
+
+def test_scenes_are_a_manor_shorts_trial_and_need_the_key():
+    T = THEMES["manor"]
+    assert T.SCENE_FORMATS == ("short",)
+    assert set(T.SCENE_PROMPTS) == {t["key"] for t in T.THEMES}
+    assert K.scene_wanted(T, "short", {"REPLICATE_API_KEY": "k"})
+    assert not K.scene_wanted(T, "long", {"REPLICATE_API_KEY": "k"})
+    assert not K.scene_wanted(T, "short", {})
+    for folder in ALL:
+        if folder != "manor":
+            assert not K.scene_wanted(THEMES[folder], "short", {"REPLICATE_API_KEY": "k"})
+
+
+def test_scene_animation_runs_and_loops_seamlessly(tmp_path):
+    from PIL import Image
+    from make_animated_video import scene_frame_maker
+    img = (np.random.default_rng(3).random((400, 240, 3)) * 255).astype(np.uint8)
+    path = tmp_path / "scene.png"
+    Image.fromarray(img).save(path)
+    for weather in (None, "rain"):
+        n, frame, look = scene_frame_maker(10, 108, 192, str(path), "4a6a4a", 77, "water",
+                                           periodic=True, variant=2, weather=weather)
+        assert frame(0).shape == (192, 108, 3)
+        assert (look["layer"] == "rain") == (weather == "rain")
+        seam = np.abs(frame(0).astype(int) - frame(n).astype(int)).mean()
+        assert seam < 1.0, (weather, seam)
+
+
+def test_made_for_this_video_names_the_ai_scene():
+    line = K.making_of({"engine": "synth"},
+                       {"scene": True, "layer": "rain", "topic": "water", "glow": True,
+                        "scene_prompt": "a stone cottage garden in gentle rain", "dim": 1.0})
+    assert "FLUX schnell, an AI image model" in line and "cottage garden" in line
+    assert "animated by our own code" in line and "falling rain" in line
+
+
+@pytest.mark.parametrize("wf", sorted(f for f in os.listdir(os.path.join(ROOT, ".github", "workflows"))
+                                      if f.startswith("publish")))
+def test_every_channel_workflow_passes_the_replicate_key(wf):
+    text = open(os.path.join(ROOT, ".github", "workflows", wf), encoding="utf-8").read()
+    assert "REPLICATE_API_KEY: ${{ secrets.REPLICATE_API_KEY }}" in text

@@ -212,6 +212,9 @@ jobs:
           # Optional: a free OpenRouter model writes each upload's opening
           # description paragraph (scripts/llm_copy.py). Unset = standard text.
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          # Optional: a unique FLUX schnell scene image per video on channels that
+          # opt in (themes.SCENE_FORMATS); unset = the generated-cloud animation.
+          REPLICATE_API_KEY: ${{ secrets.REPLICATE_API_KEY }}
           HOURS: ${{ github.event.inputs.hours }}
         run: |
           for n in "$SHORTS" "$LONGS" "$HOURS"; do
@@ -253,6 +256,7 @@ jobs:
           path: |
             out/*.mp4
             out/*_meta.json
+            out/*_scene.png
           retention-days: 7
           if-no-files-found: warn
 

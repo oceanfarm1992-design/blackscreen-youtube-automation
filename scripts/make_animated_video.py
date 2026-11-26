@@ -412,7 +412,51 @@ class _Glow:
         return self.blob[oy:oy + self.ih, ox:ox + self.iw]
 
 
-LAYER_CLASSES = {"motes": _Motes, "bands": _Bands, "ripples": _Ripples, "parallax": _Parallax}
+class _Rain:
+    """Falling rain streaks in front of the scene: thin, slightly slanted,
+    at three depths (far = short, faint, slow; near = long, brighter, fast)."""
+    def __init__(self, iw, ih, rng, topic, D, periodic):
+        self.iw, self.ih = iw, ih
+        slant = rng.uniform(-0.18, 0.18)
+        self.drops = []
+        self.sprites = []
+        for depth, (count, length, speed, bright) in enumerate(
+                ((260, 0.020, 0.55, 0.18), (140, 0.034, 0.85, 0.28), (45, 0.055, 1.25, 0.40))):
+            L = max(4, int(length * ih))
+            yy = np.arange(L, dtype=np.float32)[:, None]
+            xx = np.arange(5, dtype=np.float32)[None, :] - 2 + slant * (yy - L / 2) / L * 4
+            sprite = np.exp(-xx ** 2 / 0.6) * np.sin(np.pi * (yy + 0.5) / L)
+            self.sprites.append((sprite * bright).astype(np.float32))
+            n = int(count * iw / 800)
+            v = _cycles(speed * ih / ih, D, periodic, 1) * ih  # px/s, whole laps per loop
+            vx = _cycles(slant * v * 0.25 / iw, D, periodic) * iw  # sideways, also whole laps
+            self.drops.append((rng.uniform(0, iw, n), rng.uniform(0, ih, n), v, vx, L))
+        self.slant = slant
+        self.pad = 80
+        self.canvas = np.zeros((ih + 2 * self.pad, iw + 2 * self.pad), np.float32)
+
+    def __call__(self, t):
+        c, P = self.canvas, self.pad
+        c.fill(0)
+        for (x0, y0, v, vx, L), sprite in zip(self.drops, self.sprites):
+            y = (y0 + v * t) % self.ih
+            x = (x0 + vx * t) % self.iw
+            h, w = sprite.shape
+            for xi, yi in zip(x.astype(int), y.astype(int)):
+                c[yi + P - h // 2:yi + P - h // 2 + h, xi + P - w // 2:xi + P - w // 2 + w] += sprite
+        return c[P:P + self.ih, P:P + self.iw]
+
+
+LAYER_CLASSES = {"motes": _Motes, "bands": _Bands, "ripples": _Ripples, "parallax": _Parallax,
+                 "rain": _Rain}
+
+# Over a photographic scene only some layers read as real weather/light:
+# rain streaks, floating motes (embers, seeds, dust, stars) and drifting mist.
+SCENE_LAYERS = {"water": ("parallax", "motes"), "wind": ("motes", "parallax"),
+                "fire": ("motes",), "stone": ("parallax", "motes"), "void": ("motes",),
+                "neutral": ("motes", "parallax")}
+SCENE_SCALE = 0.75      # photos need more pixels than the soft noise cloud
+SCENE_PAN = 0.12        # a slow camera drift across 12% of the frame
 
 
 def frame_maker(duration_sec, iw, ih, color, seed, topic="neutral", periodic=False, variant=None,
@@ -457,10 +501,70 @@ def frame_maker(duration_sec, iw, ih, color, seed, topic="neutral", periodic=Fal
     return n_frames, frame, look
 
 
+def scene_look(seed, topic, variant=None, weather=None):
+    look = pick_look(seed, topic, variant)
+    if weather == "rain":
+        look["layer"] = "rain"
+    else:
+        layers = SCENE_LAYERS.get(topic, SCENE_LAYERS["neutral"])
+        v = int(variant) if variant is not None else abs(int(seed))
+        look["layer"] = layers[v % len(layers)]
+    look["flip_y"] = False  # never turn a photograph upside down
+    return look
+
+
+def scene_frame_maker(duration_sec, iw, ih, scene_path, color, seed, topic="neutral",
+                      periodic=False, variant=None, dim=1.0, weather=None):
+    """Like frame_maker, but the background is a still scene image (e.g. a
+    generated photo) that the camera drifts across slowly, with a weather /
+    light layer and a wandering glow drawn over it."""
+    from PIL import Image
+    profile = dict(TOPIC_PROFILES.get(topic, TOPIC_PROFILES["neutral"]), jitter=0.0, drift_y=0.0)
+    rng = np.random.default_rng(seed)
+    max_dx, max_dy = _even(iw * SCENE_PAN), _even(ih * SCENE_PAN)
+    W, H = iw + max_dx, ih + max_dy
+    img = Image.open(scene_path).convert("RGB")
+    k = max(W / img.width, H / img.height)              # cover, then centre-crop
+    img = img.resize((max(W, round(img.width * k)), max(H, round(img.height * k))), Image.LANCZOS)
+    left, top = (img.width - W) // 2, (img.height - H) // 2
+    base = np.asarray(img.crop((left, top, left + W, top + H)), dtype=np.float32) * dim
+    n_frames = int(round(duration_sec * FPS))
+    dxs, dys = _pan_path(n_frames, duration_sec, max_dx, max_dy, rng, profile, periodic)
+
+    look = scene_look(seed, topic, variant, weather)
+    if look["flip_x"]:
+        base = base[:, ::-1]
+    base = np.ascontiguousarray(base)
+    lrng = np.random.default_rng([abs(int(seed)), 104729])
+    layer = LAYER_CLASSES[look["layer"]](iw, ih, lrng, topic, duration_sec, periodic)
+    glow = _Glow(iw, ih, lrng, duration_sec, periodic) if look["glow"] else None
+    _, hi_rgb, _ = _palette(color, look)
+    light_rgb = (np.array([215, 225, 235], np.float32) if look["layer"] == "rain"
+                 else hi_rgb * 0.8).astype(np.float32) * dim
+    warm = (np.array([255, 214, 160], np.float32) * 0.22 * dim).astype(np.float32)
+    buf = np.empty((ih, iw, 3), np.float32)
+
+    def frame(i):
+        t = i / FPS
+        j = i % n_frames
+        rgb = base[dys[j]:dys[j] + ih, dxs[j]:dxs[j] + iw].copy()
+        np.multiply(layer(t)[:, :, None], light_rgb, out=buf)
+        rgb += buf
+        if glow is not None:
+            rgb += glow(t)[:, :, None] * warm
+        return np.clip(rgb, 0, 255, out=rgb).astype(np.uint8)
+
+    return n_frames, frame, look
+
+
 def render_frames(out_pipe, duration_sec, iw, ih, color, seed, topic="neutral", periodic=False,
-                  variant=None, dim=1.0):
-    n_frames, frame, look = frame_maker(duration_sec, iw, ih, color, seed, topic, periodic, variant,
-                                        dim)
+                  variant=None, dim=1.0, scene=None, weather=None):
+    if scene:
+        n_frames, frame, look = scene_frame_maker(duration_sec, iw, ih, scene, color, seed, topic,
+                                                  periodic, variant, dim, weather)
+    else:
+        n_frames, frame, look = frame_maker(duration_sec, iw, ih, color, seed, topic, periodic,
+                                            variant, dim)
     print(f"Look: {look}")
     for i in range(n_frames):
         out_pipe.write(frame(i).tobytes())
@@ -473,7 +577,7 @@ def loop_period(period, segment_sec):
 
 
 def build_ffmpeg_command(audio_path, duration_sec, width, height, out_path, iw, ih, icon,
-                          topic="neutral", periodic=False):
+                          topic="neutral", periodic=False, scene=False):
     """Encode the piped frames. audio_path=None renders a silent, loopable
     video-only segment (see main's --segment-seconds)."""
     profile = TOPIC_PROFILES.get(topic, TOPIC_PROFILES["neutral"])
@@ -481,8 +585,11 @@ def build_ffmpeg_command(audio_path, duration_sec, width, height, out_path, iw, 
     if periodic:
         period = loop_period(period, duration_sec)
     icon_w = _even(width * 0.09)
+    # A photographic scene keeps its own colours; only the slow light flicker
+    # and the vignette from the topic profile are applied to it.
+    sat, con = (1.0, 1.0) if scene else (profile["saturation"], profile["contrast"])
     filter_complex = (
-        f"[0:v]eq=saturation={profile['saturation']}:contrast={profile['contrast']}:"
+        f"[0:v]eq=saturation={sat}:contrast={con}:"
         f"brightness='{profile['flicker_amp']}*sin(2*PI*t/{period:g})':eval=frame,"
         f"vignette={profile['vignette']},scale={width}:{height}:flags=lanczos,format=rgba[bg];"
         f"[1:v]scale={icon_w}:-1,colorchannelmixer=aa=0.32[icon];"
@@ -518,14 +625,17 @@ def loop_mux_command(segment_path, audio_path, duration_sec, out_path):
 
 
 def render(audio, duration, width, height, color, icon, topic, seed, out, periodic=False,
-           variant=None, dim=1.0):
-    iw = _even(width * INTERNAL_SCALE)
-    ih = _even(height * INTERNAL_SCALE)
-    cmd = build_ffmpeg_command(audio, duration, width, height, out, iw, ih, icon, topic, periodic)
+           variant=None, dim=1.0, scene=None, weather=None):
+    scale = SCENE_SCALE if scene else INTERNAL_SCALE
+    iw = _even(width * scale)
+    ih = _even(height * scale)
+    cmd = build_ffmpeg_command(audio, duration, width, height, out, iw, ih, icon, topic, periodic,
+                               scene=bool(scene))
     print("Running:", " ".join(cmd))
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE)
     try:
-        render_frames(proc.stdin, duration, iw, ih, color, seed, topic, periodic, variant, dim)
+        render_frames(proc.stdin, duration, iw, ih, color, seed, topic, periodic, variant, dim,
+                      scene, weather)
     finally:
         proc.stdin.close()
     ret = proc.wait()
@@ -554,6 +664,11 @@ def main():
                         "consecutive uploads of a theme never share a look")
     p.add_argument("--dim", type=float, default=1.0,
                    help="overall brightness, 0..1 (e.g. 0.45 keeps a sleep channel near-dark)")
+    p.add_argument("--scene", default=None,
+                   help="a still scene image (e.g. a generated photo) to animate instead of "
+                        "the generated cloud")
+    p.add_argument("--weather", default=None, choices=["rain"],
+                   help="with --scene: draw falling rain over it")
     p.add_argument("--out", default="animated.mp4")
     p.add_argument("--info", default=None,
                    help="write this render's look (JSON) for the video description")
@@ -563,23 +678,26 @@ def main():
     if 0 < seg < args.duration_seconds:
         segment = args.out + ".segment.mp4"
         render(None, seg, args.width, args.height, args.color, args.icon, args.topic,
-               args.seed, segment, periodic=True, variant=args.variant, dim=args.dim)
+               args.seed, segment, periodic=True, variant=args.variant, dim=args.dim,
+               scene=args.scene, weather=args.weather)
         cmd = loop_mux_command(segment, args.audio, args.duration_seconds, args.out)
         print("Running:", " ".join(cmd))
         subprocess.run(cmd, check=True)
         os.remove(segment)
     else:
         render(args.audio, args.duration_seconds, args.width, args.height, args.color,
-               args.icon, args.topic, args.seed, args.out, variant=args.variant, dim=args.dim)
+               args.icon, args.topic, args.seed, args.out, variant=args.variant, dim=args.dim,
+               scene=args.scene, weather=args.weather)
     print(f"Wrote {args.out} ({args.duration_seconds:.0f}s, {args.width}x{args.height})")
     if args.info:
         import json
-        look = pick_look(args.seed, args.topic, args.variant)
+        look = (scene_look(args.seed, args.topic, args.variant, args.weather) if args.scene
+                else pick_look(args.seed, args.topic, args.variant))
         base = _rotate_hue(_hex_rgb(args.color), look["hue_shift"])
         with open(args.info, "w", encoding="utf-8") as f:
             json.dump({"topic": args.topic, "layer": look["layer"], "glow": look["glow"],
                        "color": "%02x%02x%02x" % tuple(int(round(c * 255)) for c in base),
-                       "dim": args.dim,
+                       "dim": args.dim, "scene": bool(args.scene),
                        "loop_minutes": round(seg / 60) if 0 < seg < args.duration_seconds else None}, f)
 
 

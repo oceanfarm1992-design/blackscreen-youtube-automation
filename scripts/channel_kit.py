@@ -200,13 +200,15 @@ def metadata_main(T):
                    help="the music was made with ACE-Step: disclose it in the description")
     p.add_argument("--ai-layers", default="",
                    help="what our own code added to the AI music, for the disclosure")
+    p.add_argument("--ai-visual", action="store_true",
+                   help="the video's scene image was AI-generated: flag synthetic media")
     p.add_argument("--out", default="metadata.json")
     args = p.parse_args()
 
     ai = args.ai_layers if args.ai_music else None
     meta = build_metadata(T, T.resolve_theme(args.theme), args.format, args.volume, args.hours,
                           ai_music=ai)
-    meta["containsSyntheticMedia"] = bool(args.ai_music)
+    meta["containsSyntheticMedia"] = bool(args.ai_music or args.ai_visual)
     with open(args.out, "w", encoding="utf-8") as f:
         json.dump(meta, f, ensure_ascii=False, indent=2)
     print(f"Wrote {args.out}")
@@ -483,7 +485,7 @@ BED_WORDS = {
 _MOTES = {"fire": "rising embers", "water": "drifting bubbles", "wind": "blown seeds",
           "void": "twinkling stars", "stone": "settling dust", "neutral": "drifting motes of light"}
 _LAYERS = {"bands": "slow bands of light", "ripples": "spreading ripples",
-           "parallax": "a second veil of mist drifting across"}
+           "parallax": "a veil of mist drifting across", "rain": "falling rain"}
 
 
 def info_path(media_path):
@@ -547,7 +549,18 @@ def making_of(audio, video):
             music += f", with exact {audio['tone']} Hz tones"
             if audio.get("beat"):
                 music += f" and a {audio['beat']} {audio.get('beat_type') or 'binaural'} beat"
-    if video:
+    if video and video.get("scene"):
+        layer = video.get("layer")
+        words = _MOTES.get(video.get("topic"), _MOTES["neutral"]) if layer == "motes" else \
+            _LAYERS.get(layer, "slow light")
+        visual = (f"visuals: a scene image made just for this video with FLUX schnell, an AI "
+                  f"image model ({video.get('scene_prompt', 'a calm landscape')}), animated by "
+                  f"our own code with a slow camera drift and {words}")
+        if video.get("glow"):
+            visual += " and a wandering warm light"
+        if (video.get("dim") or 1) < 1:
+            visual += ", kept dim for sleep"
+    elif video:
         layer = video.get("layer")
         words = _MOTES.get(video.get("topic"), _MOTES["neutral"]) if layer == "motes" else \
             _LAYERS.get(layer, "slow light")
@@ -584,6 +597,37 @@ def add_making_of(meta_path, audio_info_path, video_info_path):
     except Exception as e:
         print(f"  (made-for-this-video line skipped: {e})")
         return False
+
+
+def scene_wanted(T, fmt, env=None):
+    """Use a generated scene image for this upload? Only for formats the
+    channel opted in (themes.SCENE_FORMATS) and only with a Replicate key."""
+    env = os.environ if env is None else env
+    key = env.get("REPLICATE_API_KEY") or env.get("REPLICATE_API_TOKEN")
+    return fmt in getattr(T, "SCENE_FORMATS", ()) and bool(key)
+
+
+def scene_prompt(T, theme):
+    explicit = getattr(T, "SCENE_PROMPTS", {}).get(theme["key"])
+    if explicit:
+        return explicit
+    desc = re.split(r"\s[—-]\s|\.\s", theme.get("description", ""))[0].strip()
+    return f"{theme['name']}: {desc[:160]}"
+
+
+def render_scene(T, theme, fmt, seed, variant, stem):
+    """Generate this upload's scene image; returns make_animated_video args
+    (["--scene", png, maybe "--weather", "rain"]) or [] to keep the cloud."""
+    png = f"{stem}_scene.png"
+    try:
+        run([sys.executable, os.path.join(SCRIPTS, "scene_image.py"),
+             "--prompt", scene_prompt(T, theme), "--aspect", "9:16" if fmt == "short" else "16:9",
+             "--seed", str(seed), "--out", png, "--info", info_path(png)] + variant)
+    except subprocess.CalledProcessError:
+        print("  ! scene image failed; keeping the generated-cloud animation")
+        return []
+    weather = getattr(T, "SCENE_WEATHER", {}).get(theme["key"])
+    return ["--scene", png] + (["--weather", weather] if weather else [])
 
 
 def acestep_wanted(T, theme, fmt, env=None):
@@ -682,15 +726,19 @@ def produce_one(ch, theme, fmt, out_dir, seed, run_date, volume=None, hours=None
              "--theme", theme["synth"]] + length +
             ["--seed", str(seed), "--out", audio, "--info", info_path(audio)]
             + variant + T.synth_args(theme))
+    scene = render_scene(T, theme, fmt, seed, variant, stem) if scene_wanted(T, fmt) else []
     run([sys.executable, os.path.join(SCRIPTS, "make_animated_video.py"),
          "--audio", audio, "--duration-seconds", str(duration),
          "--width", str(width), "--height", str(height),
          "--color", T.ACCENT_COLORS[key], "--icon", os.path.join(ch.brand, "icon.png"),
-         "--topic", T.topic_for(key)] + segment + variant +
+         "--topic", T.topic_for(key)] + segment + variant + scene +
         ["--seed", str(seed), "--out", video, "--info", info_path(video)])
+    if scene:
+        _merge_info(info_path(video), scene_prompt=_read_info(info_path(scene[1])).get("scene"))
     vol = ["--volume", str(volume)] if volume else []
     hrs = ["--hours", str(hours)] if hours else []
     ai = ["--ai-music", "--ai-layers", ai_layers] if engine == "acestep" else []
+    ai += ["--ai-visual"] if scene else []
     run([sys.executable, ch.script("make_metadata.py"),
          "--theme", key, "--format", fmt, "--out", meta] + vol + hrs + ai)
     add_making_of(meta, info_path(audio), info_path(video))
@@ -716,6 +764,7 @@ def produce_one(ch, theme, fmt, out_dir, seed, run_date, volume=None, hours=None
         "thumbnail": thumbnail_rel,
         "metadata": os.path.relpath(meta, ROOT),
         "music_engine": engine,
+        "visual_engine": "flux-scene" if scene else "procedural",
         "qc": report,
         "status": "queued" if not report["problems"] else "qc_failed",
     }

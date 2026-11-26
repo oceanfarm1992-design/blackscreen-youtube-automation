@@ -372,6 +372,26 @@ ACESTEP_AMBIENCE = {
 }
 
 
+# ---- Scene images (trial): each Short gets its own photo-style scene made
+# with FLUX schnell on Replicate (scripts/scene_image.py), animated by our own
+# code. The upload's time of day, season and framing are added per video.
+SCENE_FORMATS = ("short",)
+SCENE_PROMPTS = {
+    "greenhouse_ruins": "an overgrown Victorian glasshouse ruin, ferns and vines through broken panes",
+    "rainy_cottage_garden": "a stone cottage garden in gentle rain, wet roses and a mossy path",
+    "misty_forest_floor": "a misty old-growth forest floor with ferns, moss and fallen logs",
+    "creek_hollow": "a small clear creek winding over mossy stones in a quiet wooded hollow",
+    "ancient_grove": "an ancient grove of huge gnarled oak trees covered in moss",
+    "thunder_garden": "a walled English garden under dark storm clouds in steady rain",
+    "mossy_stonework": "crumbling mossy stone ruins with ivy and dripping water",
+    "wildflower_meadow": "a wildflower meadow with tall grasses and scattered wildflowers",
+    "fernwood_path": "a narrow woodland path through tall ferns beside a gentle stream",
+    "twilight_greenhouse": "an old greenhouse at twilight, warm lamplight inside, distant storm",
+}
+# Themes whose scene gets falling rain drawn over it.
+SCENE_WEATHER = {"rainy_cottage_garden": "rain", "thunder_garden": "rain"}
+
+
 DESCRIPTION_FOOTER = (
     "\n\n— {brand} — {tagline}\n\n"
     "\U0001F3A7 Best experienced with headphones or a good speaker at a low volume.\n"
