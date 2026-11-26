@@ -617,6 +617,20 @@ def scene_prompt(T, theme):
     return f"{theme['name']}: {desc[:160]}"
 
 
+def scene_options(T):
+    """The channel's own scene framings / times / seasons / style for
+    scene_image.py (an empty tuple switches one off, e.g. no seasons in space)."""
+    args = []
+    for name, flag in (("SCENE_FRAMINGS", "--framings"), ("SCENE_TIMES", "--times"),
+                       ("SCENE_SEASONS", "--seasons")):
+        if hasattr(T, name):
+            vals = getattr(T, name)
+            args += [flag, "|".join(vals) if vals else "none"]
+    if hasattr(T, "SCENE_STYLE"):
+        args += ["--style", T.SCENE_STYLE]
+    return args
+
+
 def render_scene(T, theme, fmt, seed, variant, stem):
     """Generate this upload's scene image; returns make_animated_video args
     (["--scene", png, maybe "--weather", "rain"]) or [] to keep the cloud."""
@@ -624,7 +638,8 @@ def render_scene(T, theme, fmt, seed, variant, stem):
     try:
         run([sys.executable, os.path.join(SCRIPTS, "scene_image.py"),
              "--prompt", scene_prompt(T, theme), "--aspect", "9:16" if fmt == "short" else "16:9",
-             "--seed", str(seed), "--out", png, "--info", info_path(png)] + variant)
+             "--seed", str(seed), "--out", png, "--info", info_path(png)]
+            + variant + scene_options(T))
     except subprocess.CalledProcessError:
         print("  ! scene image failed; keeping the generated-cloud animation")
         return []

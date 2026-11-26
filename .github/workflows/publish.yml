@@ -142,7 +142,7 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: acestep.cpp/build
-          key: acestep-cpp-build-de858d8-openblas-v1
+          key: acestep-cpp-build-de858d8-openblas-portable-v2
 
       - name: "ACE-Step: build (first run only)"
         if: steps.slot.outputs.slot != '0'
@@ -151,7 +151,9 @@ jobs:
           sudo apt-get install -y -o Acquire::Retries=5 libopenblas-dev   # also the runtime library
           [ -x acestep.cpp/build/ace-synth ] && exit 0
           cd acestep.cpp && mkdir -p build && cd build
-          cmake .. -DGGML_BLAS=ON -DGGML_BLAS_VENDOR=OpenBLAS -DCMAKE_BUILD_TYPE=Release
+          # Portable build (AVX2/FMA/F16C, no AVX-512): the cached binary runs on whichever
+          # CPU the next runner has. A native build crashed with SIGILL on other CPUs.
+          cmake .. -DGGML_NATIVE=OFF -DGGML_BLAS=ON -DGGML_BLAS_VENDOR=OpenBLAS -DCMAKE_BUILD_TYPE=Release
           cmake --build . --config Release -j "$(nproc)" --target ace-synth
 
       - name: "ACE-Step: save build"
@@ -160,7 +162,7 @@ jobs:
         uses: actions/cache/save@v6
         with:
           path: acestep.cpp/build
-          key: acestep-cpp-build-de858d8-openblas-v1
+          key: acestep-cpp-build-de858d8-openblas-portable-v2
 
       - name: "ACE-Step: restore models"
         id: ace-models

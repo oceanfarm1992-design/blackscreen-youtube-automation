@@ -22,6 +22,7 @@ import argparse
 import io
 import json
 import os
+import re
 import sys
 import time
 import urllib.error
@@ -43,23 +44,41 @@ STYLE = ("photorealistic, cinematic, calm and peaceful, soft natural light, high
 
 # A theme that already names a time of day, or implies a season, keeps it.
 _HAS_TIME = ("dawn", "morning", "noon", "afternoon", "golden hour", "dusk", "twilight",
-             "evening", "night", "moonlit", "sunset", "sunrise")
+             "evening", "night", "moonlit", "sunset", "sunrise", "midnight", "blue hour")
 _HAS_SEASON = ("spring", "summer", "autumn", "winter", "snow", "wildflower", "blossom",
                "roses", "meadow")
 
 
-def build_prompt(scene, seed, variant=None):
+NO_TEXT = "no people, no animals, no text, no letters, no watermark, no logo"
+
+
+def build_prompt(scene, seed, variant=None, framings=FRAMINGS, times=TIMES, seasons=SEASONS,
+                 style=STYLE):
     """The scene plus this upload's own framing, and a time of day and season
-    unless the scene already sets them (no 'twilight ... at golden hour')."""
+    unless the scene already sets them (no 'twilight ... at golden hour').
+    A channel can narrow or switch off framings/times/seasons (e.g. space:
+    no seasons, no porches) and set its own style (e.g. digital painting)."""
     v = int(variant) if variant is not None else int(seed)
     s = abs(int(seed))
     low = scene.lower()
-    parts = [f"{FRAMINGS[(v * 5 + s) % len(FRAMINGS)]} of {scene}"]
-    if not any(w in low for w in _HAS_TIME):
-        parts.append(TIMES[(v * 3 + s // 7) % len(TIMES)])
-    if not any(w in low for w in _HAS_SEASON):
-        parts.append(SEASONS[(v + s // 11) % len(SEASONS)])
-    return ", ".join(parts + [STYLE])
+    has_framing = bool(re.match(r"(close|wide|medium|low-angle)?\s*view\b", low))
+    has_time = any(w in low for w in _HAS_TIME) or re.search(r"\b\d{1,2}\s*(am|pm)\b", low)
+    parts = [f"{framings[(v * 5 + s) % len(framings)]} of {scene}"
+             if framings and not has_framing else scene]
+    if times and not has_time:
+        parts.append(times[(v * 3 + s // 7) % len(times)])
+    if seasons and not any(w in low for w in _HAS_SEASON):
+        parts.append(seasons[(v + s // 11) % len(seasons)])
+    if NO_TEXT not in style:
+        style = f"{style}, {NO_TEXT}"
+    return ", ".join(parts + [style])
+
+
+def _options(value, default):
+    """CLI list option: absent -> default, 'none' -> (), else '|'-separated."""
+    if value is None:
+        return default
+    return () if value.strip().lower() == "none" else tuple(x.strip() for x in value.split("|") if x.strip())
 
 
 def _key():
@@ -122,6 +141,10 @@ def check_image(data, aspect):
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--prompt", required=True, help="the theme's scene, e.g. 'a mossy creek'")
+    p.add_argument("--framings", default=None, help="'|'-separated, or 'none'")
+    p.add_argument("--times", default=None, help="'|'-separated, or 'none'")
+    p.add_argument("--seasons", default=None, help="'|'-separated, or 'none'")
+    p.add_argument("--style", default=None, help="the channel's image style")
     p.add_argument("--aspect", default="9:16", choices=["9:16", "16:9"])
     p.add_argument("--seed", type=int, required=True)
     p.add_argument("--variant", type=int, default=None)
@@ -132,7 +155,11 @@ def main():
     key = _key()
     if not key:
         sys.exit("no REPLICATE_API_KEY -- keeping the generated-cloud animation")
-    prompt = build_prompt(args.prompt, args.seed, args.variant)
+    prompt = build_prompt(args.prompt, args.seed, args.variant,
+                          framings=_options(args.framings, FRAMINGS),
+                          times=_options(args.times, TIMES),
+                          seasons=_options(args.seasons, SEASONS),
+                          style=args.style or STYLE)
     print(f"Scene prompt: {prompt}")
     try:
         data = generate(prompt, args.aspect, args.seed, key)

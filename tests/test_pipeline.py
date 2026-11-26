@@ -985,15 +985,13 @@ def test_scene_generation_polls_until_done(monkeypatch):
 
 
 def test_scenes_are_a_manor_shorts_trial_and_need_the_key():
-    T = THEMES["manor"]
-    assert T.SCENE_FORMATS == ("short",)
-    assert set(T.SCENE_PROMPTS) == {t["key"] for t in T.THEMES}
-    assert K.scene_wanted(T, "short", {"REPLICATE_API_KEY": "k"})
-    assert not K.scene_wanted(T, "long", {"REPLICATE_API_KEY": "k"})
-    assert not K.scene_wanted(T, "short", {})
+    # testing only for now: no channel uses scenes on scheduled uploads
     for folder in ALL:
-        if folder != "manor":
-            assert not K.scene_wanted(THEMES[folder], "short", {"REPLICATE_API_KEY": "k"})
+        T = THEMES[folder]
+        assert getattr(T, "SCENE_FORMATS", ()) == (), folder
+        assert not K.scene_wanted(T, "short", {"REPLICATE_API_KEY": "k"})
+        assert K.scene_wanted(T, "short", {"REPLICATE_API_KEY": "k", "SCENE_TEST": "true"})
+        assert not K.scene_wanted(T, "short", {"SCENE_TEST": "true"})
 
 
 def test_scene_animation_runs_and_loops_seamlessly(tmp_path):
@@ -1055,3 +1053,93 @@ def test_scenes_test_input_defaults_off(wf):
     assert on["workflow_dispatch"]["inputs"]["scenes"]["default"] == "false"
     text = open(os.path.join(ROOT, ".github", "workflows", wf), encoding="utf-8").read()
     assert "SCENE_TEST: ${{ github.event.inputs.scenes || 'false' }}" in text
+
+
+# --------------------------------------------------------------------------- #
+# No health claims and nothing aimed at babies/children, on any channel, in
+# anything that reaches YouTube (titles, descriptions, tags, playlists).
+_NO_CLAIMS = re.compile(
+    r"\b(heal\w*|cures?|curing|anxiety|anxious|insomnia|stress[- ]relief|relief|relieve\w*|"
+    r"cellular|cells?|dna|detox\w*|cleanse\w*|therap\w*|treat(s|ment|ing)?|pain|depress\w*|"
+    r"immune|brain\s*waves?|miracle\w*|baby|babies|infants?|newborns?|toddlers?|kids?|children)\b",
+    re.I)
+
+
+@pytest.mark.parametrize("folder", ALL)
+def test_no_health_claims_and_nothing_for_babies(folder):
+    T = THEMES[folder]
+    texts = []
+    for t in T.THEMES:
+        texts += [t.get(k, "") for k in ("name", "short_title", "long_title", "description")]
+        texts += list(t.get("tags", []))
+    for pl in getattr(T, "PLAYLISTS", {}).values():
+        texts += [pl.get("title", ""), pl.get("description", "")]
+    texts += list(getattr(T, "GLOBAL_TAGS", [])) + [getattr(T, "PERFECT_FOR", ""),
+                                                   getattr(T, "HOW_TO", ""), getattr(T, "BRAND_TAGLINE", "")]
+    bad = [(m.group(0), x[:70]) for x in texts for m in _NO_CLAIMS.finditer(x or "")]
+    assert not bad, bad
+
+
+@pytest.mark.parametrize("folder", ["resonance", "scripts"])
+def test_thumbnail_text_has_no_health_claims(folder):
+    src = open(os.path.join(ROOT, folder, "make_thumbnails.py"), encoding="utf-8").read()
+    assert not _NO_CLAIMS.search(re.sub(r"'[a-z_0-9]+':|\"[a-z_0-9]+\":", "", src.split("def ")[0]))
+
+
+def test_every_upload_is_not_made_for_kids(fast_upload):
+    sent = []
+
+    class Capture(_YouTube):
+        def insert(self, **kw):
+            sent.append(kw["body"]["status"])
+            return self.request
+    U.upload_video(Capture(_Request([(None, {"id": "A"})])), "v.mp4", "t", "d", [])
+    assert sent[0]["selfDeclaredMadeForKids"] is False
+
+
+def test_ai_paragraph_rejects_health_and_baby_wording():
+    good = ("Let the evening settle around you as soft water moves somewhere close by. "
+            "There is nothing left to do now but listen, breathe slowly, and let the "
+            "quiet carry you a little further from the day.")
+    for extra in (" It brings healing.", " Perfect for anxiety.", " Helps your baby sleep.",
+                  " Ideal for insomnia.", " Pure stress relief."):
+        assert L.clean(good + extra) is None, extra
+
+
+
+def test_scene_prompts_never_contradict_themselves():
+    import itertools
+    for folder in ALL:
+        T = THEMES[folder]
+        sys.modules["themes"] = T
+        o = K.scene_options(T)
+        get = lambda f: o[o.index(f) + 1] if f in o else None
+        fr = SI._options(get("--framings"), SI.FRAMINGS)
+        ti = SI._options(get("--times"), SI.TIMES)
+        se = SI._options(get("--seasons"), SI.SEASONS)
+        style = get("--style") or SI.STYLE
+        for t, v in itertools.product(T.THEMES, range(4)):
+            p = SI.build_prompt(K.scene_prompt(T, t), 20261201000 + v, v, fr, ti, se, style)
+            low = p.lower()
+            assert low.count(" view") <= 2, p                       # one framing only
+            scene = K.scene_prompt(T, t).lower()
+            added = [x for x in ti if x.lower() in low and x.lower() not in scene]
+            assert len(added) <= 1, p                                # one time of day at most
+            if re.search(r"\b(dawn|dusk|twilight|night|moonlit|evening|morning|\d{1,2}\s*am)\b", scene):
+                assert not added, p                                  # the scene's own time wins
+            if folder == "sanctuary":
+                assert not any(x in low for x in ("porch", "window of", "summer", "winter",
+                                                   "spring", "autumn", "golden hour")), p
+            assert "no text" in low and "no people" in low
+
+
+
+@pytest.mark.parametrize("wf", sorted(f for f in os.listdir(os.path.join(ROOT, ".github", "workflows"))
+                                      if f.endswith(".yml")))
+def test_ace_step_is_built_portably(wf):
+    """A native build cached on one runner crashed with SIGILL on runners with
+    another CPU; every build must be portable (and use the new cache key)."""
+    text = open(os.path.join(ROOT, ".github", "workflows", wf), encoding="utf-8").read()
+    if "ace-synth" in text and "cmake .." in text:
+        assert "-DGGML_NATIVE=OFF" in text, wf
+    assert "openblas-v1" not in text, wf

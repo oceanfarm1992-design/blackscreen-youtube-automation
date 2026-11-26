@@ -372,10 +372,10 @@ ACESTEP_AMBIENCE = {
 }
 
 
-# ---- Scene images (trial): each Short gets its own photo-style scene made
+# ---- Scene images (testing): each Short can get its own photo-style scene made
 # with FLUX schnell on Replicate (scripts/scene_image.py), animated by our own
 # code. The upload's time of day, season and framing are added per video.
-SCENE_FORMATS = ("short",)
+SCENE_FORMATS = ()   # testing only for now: manual runs with "scenes" = true
 SCENE_PROMPTS = {
     "greenhouse_ruins": "an overgrown Victorian glasshouse ruin, ferns and vines through broken panes",
     "rainy_cottage_garden": "a stone cottage garden in gentle rain, wet roses and a mossy path",
