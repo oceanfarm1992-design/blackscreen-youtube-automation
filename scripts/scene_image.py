@@ -53,17 +53,19 @@ NO_TEXT = "no people, no animals, no text, no letters, no watermark, no logo"
 
 
 def build_prompt(scene, seed, variant=None, framings=FRAMINGS, times=TIMES, seasons=SEASONS,
-                 style=STYLE):
+                 style=STYLE, shot=0):
     """The scene plus this upload's own framing, and a time of day and season
     unless the scene already sets them (no 'twilight ... at golden hour').
     A channel can narrow or switch off framings/times/seasons (e.g. space:
-    no seasons, no porches) and set its own style (e.g. digital painting)."""
+    no seasons, no porches) and set its own style (e.g. digital painting).
+    shot = 1, 2, ...: another picture of the SAME place for a long video's
+    story -- same time and season, the next framing."""
     v = int(variant) if variant is not None else int(seed)
     s = abs(int(seed))
     low = scene.lower()
     has_framing = bool(re.match(r"(close|wide|medium|low-angle)?\s*view\b", low))
     has_time = any(w in low for w in _HAS_TIME) or re.search(r"\b\d{1,2}\s*(am|pm)\b", low)
-    parts = [f"{framings[(v * 5 + s) % len(framings)]} of {scene}"
+    parts = [f"{framings[(v * 5 + s + int(shot)) % len(framings)]} of {scene}"
              if framings and not has_framing else scene]
     if times and not has_time:
         parts.append(times[(v * 3 + s // 7) % len(times)])
@@ -148,6 +150,8 @@ def main():
     p.add_argument("--aspect", default="9:16", choices=["9:16", "16:9"])
     p.add_argument("--seed", type=int, required=True)
     p.add_argument("--variant", type=int, default=None)
+    p.add_argument("--shot", type=int, default=0,
+                   help="long-video story: picture N of the same place (next framing, own seed)")
     p.add_argument("--out", required=True)
     p.add_argument("--info", default=None)
     args = p.parse_args()
@@ -159,10 +163,10 @@ def main():
                           framings=_options(args.framings, FRAMINGS),
                           times=_options(args.times, TIMES),
                           seasons=_options(args.seasons, SEASONS),
-                          style=args.style or STYLE)
+                          style=args.style or STYLE, shot=args.shot)
     print(f"Scene prompt: {prompt}")
     try:
-        data = generate(prompt, args.aspect, args.seed, key)
+        data = generate(prompt, args.aspect, args.seed + 7919 * args.shot, key)
     except urllib.error.HTTPError as e:
         sys.exit(f"Replicate HTTP {e.code}: {e.read()[:300]!r}")
     except Exception as e:
@@ -175,7 +179,8 @@ def main():
     print(f"Wrote {args.out} ({MODEL})")
     if args.info:
         with open(args.info, "w", encoding="utf-8") as f:
-            json.dump({"model": "FLUX schnell", "scene": args.prompt, "prompt": prompt}, f)
+            json.dump({"model": "FLUX schnell", "scene": args.prompt, "prompt": prompt,
+                       "shot": args.shot}, f)
 
 
 if __name__ == "__main__":

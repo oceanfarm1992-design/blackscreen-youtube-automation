@@ -557,8 +557,219 @@ def scene_frame_maker(duration_sec, iw, ih, scene_path, color, seed, topic="neut
     return n_frames, frame, look
 
 
+# --------------------------------------------------------------------------- #
+# Story mode (long videos): a few scene images become many different shots.
+#
+# Each image is used several ways -- a different camera move, a different
+# light (our own colour grade: dusk, deep night, lamplight, misty dawn ...)
+# and different weather drawn by our own layers (rain, mist, motes) -- so 4
+# generated images give 12 shots per pass. Shots are grouped by light, in
+# story order (evening -> night -> dawn), and crossfade into each other. A
+# looped hour gets several passes, each with other lights, weather, moves and
+# mirrored images, so the passes never look alike.
+
+STORY_SHOTS_PER_IMAGE = 3
+STORY_TARGET_SHOT = 100.0   # seconds; a 14:30 video gets one 12-shot pass (~72 s a shot)
+STORY_CROSSFADE = 6.0
+
+# gain = per-channel multipliers, sat = saturation, bright = overall level,
+# lift = raised blacks (mist), glow = a warm wandering light.
+GRADES = {
+    "natural": dict(gain=(1.0, 1.0, 1.0), sat=1.0, bright=1.0, lift=0, label="Soft light"),
+    "dusk": dict(gain=(1.06, 0.9, 0.84), sat=0.95, bright=0.82, lift=0, label="Dusk"),
+    "lamplight": dict(gain=(1.12, 0.92, 0.68), sat=0.9, bright=0.72, lift=0, glow=True,
+                      label="Lamplight"),
+    "night": dict(gain=(0.62, 0.74, 1.0), sat=0.55, bright=0.5, lift=0, label="Deep night"),
+    "moonlight": dict(gain=(0.8, 0.88, 1.0), sat=0.4, bright=0.62, lift=4, label="Moonlight"),
+    "dawn": dict(gain=(0.98, 0.95, 1.02), sat=0.72, bright=0.95, lift=22, label="Misty dawn"),
+    "deep": dict(gain=(1.0, 1.0, 1.0), sat=1.05, bright=0.68, lift=0, label="Deep shadow"),
+    "cool": dict(gain=(0.88, 0.95, 1.08), sat=0.9, bright=0.85, lift=0, label="Cool light"),
+    "warm": dict(gain=(1.08, 0.97, 0.85), sat=1.0, bright=0.9, lift=0, glow=True,
+                 label="Warm light"),
+}
+STORY_ORDER = ("natural", "warm", "dusk", "lamplight", "deep", "cool", "night", "moonlight", "dawn")
+DEFAULT_GRADES = ("dusk", "lamplight", "night", "moonlight", "dawn", "natural")
+MOVES = ("pan right", "pan left", "push in", "pull back", "drift up", "drift down")
+WEATHER_LAYER = {"rain": "rain", "mist": "parallax", "motes": "motes"}
+
+
+def story_weathers(topic, weather=None):
+    """The weather a story can cycle through: rain themes rain most of the
+    time; others get the layers that read as real over a photo, and clear."""
+    if weather == "rain":
+        return ("rain", "mist", "rain")
+    names = {"parallax": "mist", "motes": "motes"}
+    return tuple(names[l] for l in SCENE_LAYERS.get(topic, SCENE_LAYERS["neutral"])) + ("clear",)
+
+
+def story_plan(n_images, duration, seed, topic="neutral", weather=None, grades=None,
+               periodic=False):
+    """The list of shots for `duration` seconds: dicts with start, length,
+    image, move, grade, weather, flip. Deterministic in its arguments."""
+    grades = [g for g in STORY_ORDER if g in (grades or DEFAULT_GRADES)] or ["natural"]
+    weathers = story_weathers(topic, weather)
+    per_pass = n_images * STORY_SHOTS_PER_IMAGE
+    passes = max(1, int(round(duration / (per_pass * STORY_TARGET_SHOT))))
+    n = per_pass * passes
+    length = duration / n
+    rng = np.random.default_rng([abs(int(seed)), 4099])
+    s = int(rng.integers(1000))
+    groups = min(STORY_SHOTS_PER_IMAGE, len(grades))
+    shots = []
+    for p in range(passes):
+        # this pass's lights, kept in story order (evening -> night -> dawn)
+        picks = sorted({(p * groups + j + s) % len(grades) for j in range(groups)})
+        while len(picks) < STORY_SHOTS_PER_IMAGE:   # fewer lights than groups: reuse
+            picks.append(picks[len(picks) % max(1, len(set(picks)))])
+        for g in range(STORY_SHOTS_PER_IMAGE):
+            grade = grades[picks[g]]
+            wx = weathers[(p * STORY_SHOTS_PER_IMAGE + g + s) % len(weathers)]
+            order = rng.permutation(n_images)
+            for k, img in enumerate(order):
+                move = MOVES[(int(img) * 2 + g + p * 3 + s) % len(MOVES)]
+                shots.append(dict(image=int(img), move=move, grade=grade, weather=wx,
+                                  flip=bool((p + int(img)) % 2 == 1 and p > 0)))
+    for i, sh in enumerate(shots):
+        sh["start"] = i * length
+        sh["length"] = length
+    return shots
+
+
+def story_chapters(shots):
+    """[(start_seconds, label)] -- one chapter per run of shots in the same
+    light and weather."""
+    words = {"rain": "soft rain", "mist": "drifting mist", "motes": "floating light"}
+    out = []
+    for sh in shots:
+        label = GRADES[sh["grade"]]["label"]
+        if sh["weather"] in words:
+            label += f", {words[sh['weather']]}"
+        if not out or out[-1][1] != label:
+            out.append((round(sh["start"], 2), label))
+    return out
+
+
+def _grade_image(img, grade, dim):
+    """A PIL image -> graded uint8 array (our own colour grade)."""
+    g = GRADES[grade]
+    a = np.asarray(img, dtype=np.float32)
+    lum = a @ np.array([0.299, 0.587, 0.114], np.float32)
+    a = lum[:, :, None] + (a - lum[:, :, None]) * g["sat"]
+    a = a * np.array(g["gain"], np.float32) * g["bright"]
+    if g["lift"]:
+        a = a * (1 - g["lift"] / 255.0) + g["lift"]
+    return np.clip(a * dim, 0, 255).astype(np.uint8)
+
+
+def _move_box(move, p, SW, SH, bw_full, bh_full, focus):
+    """Camera box (x0, y0, x1, y1) in source pixels at progress p (0..1)."""
+    if move in ("push in", "pull back"):
+        z = (1.0 - 0.18 * p) if move == "push in" else (0.82 + 0.18 * p)
+        bw, bh = bw_full * z, bh_full * z
+        fx, fy = focus
+        x0 = (SW - bw) * fx
+        y0 = (SH - bh) * fy
+    else:
+        z = 0.84
+        bw, bh = bw_full * z, bh_full * z
+        if move in ("pan right", "pan left"):
+            q = p if move == "pan right" else 1 - p
+            x0, y0 = (SW - bw) * q, (SH - bh) * 0.5
+        else:
+            q = 1 - p if move == "drift up" else p
+            x0, y0 = (SW - bw) * 0.5, (SH - bh) * q
+    return (x0, y0, x0 + bw, y0 + bh)
+
+
+def story_frame_maker(duration_sec, iw, ih, scene_paths, color, seed, topic="neutral",
+                      periodic=False, variant=None, dim=1.0, weather=None, grades=None):
+    """(n_frames, frame(i), plan): the shots of story_plan, crossfading."""
+    from PIL import Image
+    shots = story_plan(len(scene_paths), duration_sec, seed, topic, weather, grades, periodic)
+    W, H = _even(iw * 1.25), _even(ih * 1.25)
+    sources = []
+    for path in scene_paths:
+        img = Image.open(path).convert("RGB")
+        k = max(W / img.width, H / img.height)            # cover, then centre-crop
+        img = img.resize((max(W, round(img.width * k)), max(H, round(img.height * k))),
+                         Image.LANCZOS)
+        left, top = (img.width - W) // 2, (img.height - H) // 2
+        img = img.crop((left, top, left + W, top + H))
+        # our own upscale: Lanczos above, then a gentle sharpen for 1080p
+        sources.append(img.filter(ImageFilter.UnsharpMask(radius=2, percent=60, threshold=2)))
+    graded = {}
+    for sh in shots:
+        key = (sh["image"], sh["grade"], sh["flip"])
+        if key not in graded:
+            src = sources[sh["image"]]
+            if sh["flip"]:
+                src = src.transpose(Image.FLIP_LEFT_RIGHT)
+            graded[key] = Image.fromarray(_grade_image(src, sh["grade"], dim))
+    rng = np.random.default_rng([abs(int(seed)), 6151])
+    for sh in shots:
+        sh["focus"] = (float(rng.uniform(0.25, 0.75)), float(rng.uniform(0.3, 0.7)))
+
+    lrng = np.random.default_rng([abs(int(seed)), 104729])
+    layers = {}
+    for wx in {sh["weather"] for sh in shots}:
+        if wx in WEATHER_LAYER:
+            layers[wx] = LAYER_CLASSES[WEATHER_LAYER[wx]](iw, ih, lrng, topic, duration_sec,
+                                                          periodic)
+    look = pick_look(seed, topic, variant)
+    _, hi_rgb, _ = _palette(color, look)
+    light = {"rain": np.array([215, 225, 235], np.float32) * dim,
+             "mist": np.array([200, 205, 215], np.float32) * 0.45 * dim,
+             "motes": (hi_rgb * 0.8 * dim).astype(np.float32)}
+    glow = _Glow(iw, ih, lrng, duration_sec, periodic)
+    warm = (np.array([255, 214, 160], np.float32) * 0.22 * dim).astype(np.float32)
+    n_frames = int(round(duration_sec * FPS))
+    L = shots[0]["length"]
+    xf = min(STORY_CROSSFADE, L / 4)
+    n = len(shots)
+
+    def shot_image(sh, u):
+        p = min(1.0, max(0.0, (u + xf) / (L + xf)))
+        box = _move_box(sh["move"], p, W, H, W, H, sh["focus"])
+        im = graded[(sh["image"], sh["grade"], sh["flip"])].resize((iw, ih), Image.BILINEAR,
+                                                                    box=box)
+        return np.asarray(im, dtype=np.float32)
+
+    def frame(i):
+        t = i / FPS
+        k = min(int(t // L), n - 1)
+        u = t - k * L
+        cur = shots[k]
+        rgb = shot_image(cur, u)
+        weights = {cur["weather"]: 1.0}
+        glow_w = 1.0 if GRADES[cur["grade"]].get("glow") else 0.0
+        if u > L - xf and (k + 1 < n or periodic):
+            nxt = shots[(k + 1) % n]
+            a = (u - (L - xf)) / xf
+            a = a * a * (3 - 2 * a)
+            rgb = rgb * (1 - a) + shot_image(nxt, u - L) * a
+            weights = {w: v * (1 - a) for w, v in weights.items()}
+            weights[nxt["weather"]] = weights.get(nxt["weather"], 0.0) + a
+            glow_w = glow_w * (1 - a) + (a if GRADES[nxt["grade"]].get("glow") else 0.0)
+        for wx, v in weights.items():
+            if wx in layers and v > 0.01:
+                rgb += layers[wx](t)[:, :, None] * (light[wx] * v)
+        if glow_w > 0.01:
+            rgb += glow(t)[:, :, None] * (warm * glow_w)
+        return np.clip(rgb, 0, 255, out=rgb).astype(np.uint8)
+
+    return n_frames, frame, shots
+
+
 def render_frames(out_pipe, duration_sec, iw, ih, color, seed, topic="neutral", periodic=False,
-                  variant=None, dim=1.0, scene=None, weather=None):
+                  variant=None, dim=1.0, scene=None, weather=None, scenes=None, grades=None):
+    if scenes:
+        n_frames, frame, shots = story_frame_maker(duration_sec, iw, ih, scenes, color, seed,
+                                                   topic, periodic, variant, dim, weather, grades)
+        print(f"Story: {len(shots)} shots from {len(scenes)} images, "
+              f"{shots[0]['length']:.0f}s each")
+        for i in range(n_frames):
+            out_pipe.write(frame(i).tobytes())
+        return
     if scene:
         n_frames, frame, look = scene_frame_maker(duration_sec, iw, ih, scene, color, seed, topic,
                                                   periodic, variant, dim, weather)
@@ -625,17 +836,18 @@ def loop_mux_command(segment_path, audio_path, duration_sec, out_path):
 
 
 def render(audio, duration, width, height, color, icon, topic, seed, out, periodic=False,
-           variant=None, dim=1.0, scene=None, weather=None):
-    scale = SCENE_SCALE if scene else INTERNAL_SCALE
+           variant=None, dim=1.0, scene=None, weather=None, scenes=None, grades=None):
+    photo = bool(scene or scenes)
+    scale = SCENE_SCALE if photo else INTERNAL_SCALE
     iw = _even(width * scale)
     ih = _even(height * scale)
     cmd = build_ffmpeg_command(audio, duration, width, height, out, iw, ih, icon, topic, periodic,
-                               scene=bool(scene))
+                               scene=photo)
     print("Running:", " ".join(cmd))
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE)
     try:
         render_frames(proc.stdin, duration, iw, ih, color, seed, topic, periodic, variant, dim,
-                      scene, weather)
+                      scene, weather, scenes, grades)
     finally:
         proc.stdin.close()
     ret = proc.wait()
@@ -668,18 +880,25 @@ def main():
                    help="a still scene image (e.g. a generated photo) to animate instead of "
                         "the generated cloud")
     p.add_argument("--weather", default=None, choices=["rain"],
-                   help="with --scene: draw falling rain over it")
+                   help="with --scene: draw falling rain over it; with --scenes: a rainy theme")
+    p.add_argument("--scenes", nargs="+", default=None,
+                   help="story mode (long videos): several scene images, each turned into "
+                        "several shots with its own camera move, light and weather")
+    p.add_argument("--grades", default=None,
+                   help="with --scenes: '|'-separated lights to use (see GRADES)")
     p.add_argument("--out", default="animated.mp4")
     p.add_argument("--info", default=None,
                    help="write this render's look (JSON) for the video description")
     args = p.parse_args()
+    grades = [g for g in (args.grades or "").split("|") if g in GRADES] or None
+    story = dict(scenes=args.scenes, grades=grades) if args.scenes else {}
 
     seg = args.segment_seconds
     if 0 < seg < args.duration_seconds:
         segment = args.out + ".segment.mp4"
         render(None, seg, args.width, args.height, args.color, args.icon, args.topic,
                args.seed, segment, periodic=True, variant=args.variant, dim=args.dim,
-               scene=args.scene, weather=args.weather)
+               scene=args.scene, weather=args.weather, **story)
         cmd = loop_mux_command(segment, args.audio, args.duration_seconds, args.out)
         print("Running:", " ".join(cmd))
         subprocess.run(cmd, check=True)
@@ -687,18 +906,31 @@ def main():
     else:
         render(args.audio, args.duration_seconds, args.width, args.height, args.color,
                args.icon, args.topic, args.seed, args.out, variant=args.variant, dim=args.dim,
-               scene=args.scene, weather=args.weather)
+               scene=args.scene, weather=args.weather, **story)
     print(f"Wrote {args.out} ({args.duration_seconds:.0f}s, {args.width}x{args.height})")
     if args.info:
         import json
         look = (scene_look(args.seed, args.topic, args.variant, args.weather) if args.scene
                 else pick_look(args.seed, args.topic, args.variant))
         base = _rotate_hue(_hex_rgb(args.color), look["hue_shift"])
+        looped = 0 < seg < args.duration_seconds
+        info = {"topic": args.topic, "layer": look["layer"], "glow": look["glow"],
+                "color": "%02x%02x%02x" % tuple(int(round(c * 255)) for c in base),
+                "dim": args.dim, "scene": bool(args.scene or args.scenes),
+                "loop_minutes": round(seg / 60) if looped else None}
+        if args.scenes:
+            shots = story_plan(len(args.scenes), seg if looped else args.duration_seconds,
+                               args.seed, args.topic, args.weather, grades, looped)
+            info["story"] = {
+                "images": len(args.scenes), "shots": len(shots),
+                "shot_seconds": round(shots[0]["length"]),
+                "lights": [GRADES[g]["label"].lower() for g in STORY_ORDER
+                           if g in {sh["grade"] for sh in shots}],
+                "weather": sorted({sh["weather"] for sh in shots} - {"clear"}),
+                "segment_seconds": seg if looped else args.duration_seconds,
+                "chapters": story_chapters(shots)}
         with open(args.info, "w", encoding="utf-8") as f:
-            json.dump({"topic": args.topic, "layer": look["layer"], "glow": look["glow"],
-                       "color": "%02x%02x%02x" % tuple(int(round(c * 255)) for c in base),
-                       "dim": args.dim, "scene": bool(args.scene),
-                       "loop_minutes": round(seg / 60) if 0 < seg < args.duration_seconds else None}, f)
+            json.dump(info, f)
 
 
 if __name__ == "__main__":

@@ -362,6 +362,9 @@ SCENE_FRAMINGS = ("wide view of the room", "medium view", "view from a cozy armc
 SCENE_TIMES = ("in the evening", "late at night", "at dusk", "on a grey rainy afternoon")
 SCENE_SEASONS = ("in autumn", "in late autumn", "in winter")
 SCENE_WEATHER = {"leaded_glass_rain": "rain"}
+# Long videos with AI scenes: the lights our own colour grade can give the
+# story's shots (see make_animated_video.GRADES).
+STORY_GRADES = ("dusk", "lamplight", "night", "warm", "natural")   # indoors: no misty dawn
 
 
 DESCRIPTION_FOOTER = (

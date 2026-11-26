@@ -48,7 +48,7 @@ on:
         description: "Test only: number of features (0 = full daily batch)"
         default: "0"
       scenes:
-        description: "Test only: 'true' gives Shorts an AI scene image even on channels not switched on yet"
+        description: "Test only: 'true' tries the AI scenes (Shorts + features) and the AI music suite (features) on channels not switched on yet"
         default: "false"
 
 # Least privilege: the auto-injected GITHUB_TOKEN only ever needs to read the
@@ -66,7 +66,7 @@ concurrency:
 jobs:
   produce:
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 240
     env:
       # One OAuth client (one Cloud project) for every channel -- YouTube API policy.
       YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
@@ -256,7 +256,8 @@ jobs:
           path: |
             out/*.mp4
             out/*_meta.json
-            out/*_scene.png
+            out/*_scene*.png
+            out/*_thumb.png
           retention-days: 7
           if-no-files-found: warn
 

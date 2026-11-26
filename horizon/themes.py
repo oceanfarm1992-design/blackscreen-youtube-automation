@@ -359,6 +359,9 @@ SCENE_FRAMINGS = ("wide view", "medium view", "low-angle view", "view through a 
 SCENE_TIMES = ("late at night", "at 3am", "at dusk", "after rain at night")
 SCENE_SEASONS = ()
 SCENE_WEATHER = {"rain_interstate": "rain", "neon_corridor": "rain"}
+# Long videos with AI scenes: the lights our own colour grade can give the
+# story's shots (see make_animated_video.GRADES).
+STORY_GRADES = ("dusk", "warm", "cool", "night", "moonlight")     # late-night city light
 
 
 DESCRIPTION_FOOTER = (
