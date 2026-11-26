@@ -51,6 +51,9 @@ on:
       longs:
         description: "Test only: number of features (0 = full daily batch)"
         default: "0"
+      scenes:
+        description: "Test only: 'true' gives Shorts an AI scene image even on channels not switched on yet"
+        default: "false"
 
 # Least privilege: the auto-injected GITHUB_TOKEN only ever needs to read the
 # repo (checkout). Uploads use the AETHER_YT_* secrets, not this token.
@@ -138,7 +141,7 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: acestep.cpp/build
-          key: acestep-cpp-build-de858d8-openblas-v1
+          key: acestep-cpp-build-de858d8-openblas-portable-v2
 
       - name: "ACE-Step: build (first run only)"
         if: steps.slot.outputs.slot != '0'
@@ -147,7 +150,9 @@ jobs:
           sudo apt-get install -y -o Acquire::Retries=5 libopenblas-dev   # also the runtime library
           [ -x acestep.cpp/build/ace-synth ] && exit 0
           cd acestep.cpp && mkdir -p build && cd build
-          cmake .. -DGGML_BLAS=ON -DGGML_BLAS_VENDOR=OpenBLAS -DCMAKE_BUILD_TYPE=Release
+          # Portable build (AVX2/FMA/F16C, no AVX-512): the cached binary runs on whichever
+          # CPU the next runner has. A native build crashed with SIGILL on other CPUs.
+          cmake .. -DGGML_NATIVE=OFF -DGGML_BLAS=ON -DGGML_BLAS_VENDOR=OpenBLAS -DCMAKE_BUILD_TYPE=Release
           cmake --build . --config Release -j "$(nproc)" --target ace-synth
 
       - name: "ACE-Step: save build"
@@ -156,7 +161,7 @@ jobs:
         uses: actions/cache/save@v6
         with:
           path: acestep.cpp/build
-          key: acestep-cpp-build-de858d8-openblas-v1
+          key: acestep-cpp-build-de858d8-openblas-portable-v2
 
       - name: "ACE-Step: restore models"
         id: ace-models
@@ -212,6 +217,10 @@ jobs:
           # Optional: a free OpenRouter model writes each upload's opening
           # description paragraph (scripts/llm_copy.py). Unset = standard text.
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          # Optional: a unique FLUX schnell scene image per video on channels that
+          # opt in (themes.SCENE_FORMATS); unset = the generated-cloud animation.
+          REPLICATE_API_KEY: ${{ secrets.REPLICATE_API_KEY }}
+          SCENE_TEST: ${{ github.event.inputs.scenes || 'false' }}
           HOURS: ${{ github.event.inputs.hours }}
         run: |
           for n in "$SHORTS" "$LONGS" "$HOURS"; do
@@ -253,6 +262,7 @@ jobs:
           path: |
             out/*.mp4
             out/*_meta.json
+            out/*_scene.png
           retention-days: 7
           if-no-files-found: warn
 

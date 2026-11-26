@@ -131,13 +131,15 @@ def main():
                    help="the music was made with ACE-Step: disclose it in the description")
     p.add_argument("--ai-layers", default="",
                    help="what our own code added to the AI music, for the disclosure")
+    p.add_argument("--ai-visual", action="store_true",
+                   help="the video's scene image was AI-generated: flag synthetic media")
     p.add_argument("--out", default="metadata.json")
     args = p.parse_args()
 
     theme = T.resolve_theme(args.theme)
     meta = build_metadata(theme, args.format, args.hours, args.volume,
                           ai_music=args.ai_layers if args.ai_music else None)
-    meta["containsSyntheticMedia"] = bool(args.ai_music)
+    meta["containsSyntheticMedia"] = bool(args.ai_music or args.ai_visual)
     with open(args.out, "w", encoding="utf-8") as f:
         json.dump(meta, f, ensure_ascii=False, indent=2)
 

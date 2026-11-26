@@ -135,7 +135,9 @@ jobs:
         run: |
           sudo apt-get update && sudo apt-get install -y cmake libopenblas-dev ffmpeg
           cd acestep.cpp && mkdir -p build && cd build
-          cmake .. -DGGML_BLAS=ON -DGGML_BLAS_VENDOR=OpenBLAS -DCMAKE_BUILD_TYPE=Release
+          # Portable build (AVX2/FMA/F16C, no AVX-512): the cached binary runs on whichever
+          # CPU the next runner has. A native build crashed with SIGILL on other CPUs.
+          cmake .. -DGGML_NATIVE=OFF -DGGML_BLAS=ON -DGGML_BLAS_VENDOR=OpenBLAS -DCMAKE_BUILD_TYPE=Release
           cmake --build . --config Release -j "$(nproc)"
       - name: Restore model cache
         id: model-cache

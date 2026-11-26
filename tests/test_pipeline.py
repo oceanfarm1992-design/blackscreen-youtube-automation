@@ -927,3 +927,219 @@ def test_made_for_this_video_goes_above_the_footer(tmp_path):
     desc = _json.loads(mp.read_text(encoding="utf-8"))["description"]
     assert desc.index("Made for this video") < desc.index("\n\n— " + T.BRAND_NAME)
     assert not K.add_making_of(str(tmp_path / "missing.json"), str(ap), str(vp))  # never raises
+
+
+# --------------------------------------------------------------------------- #
+# Scene images (FLUX schnell on Replicate), animated by our own code.
+import scene_image as SI  # noqa: E402
+
+
+def test_scene_prompt_is_unique_per_upload_and_safe():
+    p1 = SI.build_prompt("a mossy creek", 20261201001, variant=5)
+    p2 = SI.build_prompt("a mossy creek", 20261208001, variant=6)
+    assert p1 != p2 and "a mossy creek" in p1
+    for p in (p1, p2):
+        assert "no people" in p and "no text" in p and "no watermark" in p
+    framings = {SI.build_prompt("x", 7, v).split(" of ")[0] for v in range(12)}
+    assert len(framings) == len(SI.FRAMINGS)                 # every framing gets used
+    # no contradictions with what the theme already says
+    tw = SI.build_prompt("an old greenhouse at twilight", 9, 3)
+    assert not any(t in tw for t in SI.TIMES)
+    meadow = SI.build_prompt("a wildflower meadow", 9, 3)
+    assert not any(x in meadow for x in SI.SEASONS)
+
+
+def test_scene_images_are_checked_before_use():
+    import io as _io
+    from PIL import Image
+    def png(w, h, fill=None):
+        a = (np.random.default_rng(0).random((h, w, 3)) * 255).astype(np.uint8) if fill is None \
+            else np.full((h, w, 3), fill, np.uint8)
+        b = _io.BytesIO(); Image.fromarray(a).save(b, "PNG"); return b.getvalue()
+    assert SI.check_image(png(768, 1344), "9:16") == []
+    assert SI.check_image(png(1344, 768), "9:16")             # wrong orientation
+    assert SI.check_image(png(768, 1344, 0), "9:16")          # blacked out by the safety filter
+    assert SI.check_image(png(300, 500), "9:16")              # too small
+    assert SI.check_image(b"not an image", "9:16")
+
+
+def test_scene_generation_polls_until_done(monkeypatch):
+    calls = []
+
+    def fake_call(url, key, body=None):
+        calls.append(url)
+        if body is not None:
+            return {"status": "starting", "urls": {"get": "https://api/x"}}
+        return {"status": "succeeded", "output": ["https://img/x.png"]}
+
+    class Resp:
+        def __init__(self, *a, **k): pass
+        def read(self): return b"PNGDATA"
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+    monkeypatch.setattr(SI, "_call", fake_call)
+    monkeypatch.setattr(SI.time, "sleep", lambda s: None)
+    monkeypatch.setattr(SI.urllib.request, "urlopen", lambda *a, **k: Resp())
+    assert SI.generate("p", "9:16", 1, "k") == b"PNGDATA"
+    assert calls == [SI.API, "https://api/x"]
+
+
+def test_scenes_are_a_manor_shorts_trial_and_need_the_key():
+    # testing only for now: no channel uses scenes on scheduled uploads
+    for folder in ALL:
+        T = THEMES[folder]
+        assert getattr(T, "SCENE_FORMATS", ()) == (), folder
+        assert not K.scene_wanted(T, "short", {"REPLICATE_API_KEY": "k"})
+        assert K.scene_wanted(T, "short", {"REPLICATE_API_KEY": "k", "SCENE_TEST": "true"})
+        assert not K.scene_wanted(T, "short", {"SCENE_TEST": "true"})
+
+
+def test_scene_animation_runs_and_loops_seamlessly(tmp_path):
+    from PIL import Image
+    from make_animated_video import scene_frame_maker
+    img = (np.random.default_rng(3).random((400, 240, 3)) * 255).astype(np.uint8)
+    path = tmp_path / "scene.png"
+    Image.fromarray(img).save(path)
+    for weather in (None, "rain"):
+        n, frame, look = scene_frame_maker(10, 108, 192, str(path), "4a6a4a", 77, "water",
+                                           periodic=True, variant=2, weather=weather)
+        assert frame(0).shape == (192, 108, 3)
+        assert (look["layer"] == "rain") == (weather == "rain")
+        seam = np.abs(frame(0).astype(int) - frame(n).astype(int)).mean()
+        assert seam < 1.0, (weather, seam)
+
+
+def test_made_for_this_video_names_the_ai_scene():
+    line = K.making_of({"engine": "synth"},
+                       {"scene": True, "layer": "rain", "topic": "water", "glow": True,
+                        "scene_prompt": "a stone cottage garden in gentle rain", "dim": 1.0})
+    assert "FLUX schnell, an AI image model" in line and "cottage garden" in line
+    assert "animated by our own code" in line and "falling rain" in line
+
+
+@pytest.mark.parametrize("wf", sorted(f for f in os.listdir(os.path.join(ROOT, ".github", "workflows"))
+                                      if f.startswith("publish")))
+def test_every_channel_workflow_passes_the_replicate_key(wf):
+    text = open(os.path.join(ROOT, ".github", "workflows", wf), encoding="utf-8").read()
+    assert "REPLICATE_API_KEY: ${{ secrets.REPLICATE_API_KEY }}" in text
+
+
+def test_every_channel_has_a_scene_for_every_theme():
+    for folder in ALL:
+        T = THEMES[folder]
+        assert set(T.SCENE_PROMPTS) == {t["key"] for t in T.THEMES}, folder
+        for key, prompt in T.SCENE_PROMPTS.items():
+            assert 25 < len(prompt) < 200, (folder, key)
+            assert not re.search(r"\d+\s*hz|binaural|solfeggio", prompt, re.I), (folder, key)
+        for key, w in getattr(T, "SCENE_WEATHER", {}).items():
+            assert key in T.SCENE_PROMPTS and w == "rain"
+
+
+def test_scene_test_switch_is_for_manual_short_tests_only():
+    T = THEMES["hearth"]                       # not switched on for uploads
+    env = {"REPLICATE_API_KEY": "k"}
+    assert not K.scene_wanted(T, "short", env)
+    assert K.scene_wanted(T, "short", dict(env, SCENE_TEST="true"))
+    assert not K.scene_wanted(T, "long", dict(env, SCENE_TEST="true"))
+    assert not K.scene_wanted(T, "short", {"SCENE_TEST": "true"})       # still needs the key
+
+
+@pytest.mark.parametrize("wf", sorted(f for f in os.listdir(os.path.join(ROOT, ".github", "workflows"))
+                                      if f.startswith("publish")))
+def test_scenes_test_input_defaults_off(wf):
+    import yaml
+    doc = yaml.safe_load(open(os.path.join(ROOT, ".github", "workflows", wf), encoding="utf-8"))
+    on = doc.get("on", doc.get(True))
+    assert on["workflow_dispatch"]["inputs"]["scenes"]["default"] == "false"
+    text = open(os.path.join(ROOT, ".github", "workflows", wf), encoding="utf-8").read()
+    assert "SCENE_TEST: ${{ github.event.inputs.scenes || 'false' }}" in text
+
+
+# --------------------------------------------------------------------------- #
+# No health claims and nothing aimed at babies/children, on any channel, in
+# anything that reaches YouTube (titles, descriptions, tags, playlists).
+_NO_CLAIMS = re.compile(
+    r"\b(heal\w*|cures?|curing|anxiety|anxious|insomnia|stress[- ]relief|relief|relieve\w*|"
+    r"cellular|cells?|dna|detox\w*|cleanse\w*|therap\w*|treat(s|ment|ing)?|pain|depress\w*|"
+    r"immune|brain\s*waves?|miracle\w*|baby|babies|infants?|newborns?|toddlers?|kids?|children)\b",
+    re.I)
+
+
+@pytest.mark.parametrize("folder", ALL)
+def test_no_health_claims_and_nothing_for_babies(folder):
+    T = THEMES[folder]
+    texts = []
+    for t in T.THEMES:
+        texts += [t.get(k, "") for k in ("name", "short_title", "long_title", "description")]
+        texts += list(t.get("tags", []))
+    for pl in getattr(T, "PLAYLISTS", {}).values():
+        texts += [pl.get("title", ""), pl.get("description", "")]
+    texts += list(getattr(T, "GLOBAL_TAGS", [])) + [getattr(T, "PERFECT_FOR", ""),
+                                                   getattr(T, "HOW_TO", ""), getattr(T, "BRAND_TAGLINE", "")]
+    bad = [(m.group(0), x[:70]) for x in texts for m in _NO_CLAIMS.finditer(x or "")]
+    assert not bad, bad
+
+
+@pytest.mark.parametrize("folder", ["resonance", "scripts"])
+def test_thumbnail_text_has_no_health_claims(folder):
+    src = open(os.path.join(ROOT, folder, "make_thumbnails.py"), encoding="utf-8").read()
+    assert not _NO_CLAIMS.search(re.sub(r"'[a-z_0-9]+':|\"[a-z_0-9]+\":", "", src.split("def ")[0]))
+
+
+def test_every_upload_is_not_made_for_kids(fast_upload):
+    sent = []
+
+    class Capture(_YouTube):
+        def insert(self, **kw):
+            sent.append(kw["body"]["status"])
+            return self.request
+    U.upload_video(Capture(_Request([(None, {"id": "A"})])), "v.mp4", "t", "d", [])
+    assert sent[0]["selfDeclaredMadeForKids"] is False
+
+
+def test_ai_paragraph_rejects_health_and_baby_wording():
+    good = ("Let the evening settle around you as soft water moves somewhere close by. "
+            "There is nothing left to do now but listen, breathe slowly, and let the "
+            "quiet carry you a little further from the day.")
+    for extra in (" It brings healing.", " Perfect for anxiety.", " Helps your baby sleep.",
+                  " Ideal for insomnia.", " Pure stress relief."):
+        assert L.clean(good + extra) is None, extra
+
+
+
+def test_scene_prompts_never_contradict_themselves():
+    import itertools
+    for folder in ALL:
+        T = THEMES[folder]
+        sys.modules["themes"] = T
+        o = K.scene_options(T)
+        get = lambda f: o[o.index(f) + 1] if f in o else None
+        fr = SI._options(get("--framings"), SI.FRAMINGS)
+        ti = SI._options(get("--times"), SI.TIMES)
+        se = SI._options(get("--seasons"), SI.SEASONS)
+        style = get("--style") or SI.STYLE
+        for t, v in itertools.product(T.THEMES, range(4)):
+            p = SI.build_prompt(K.scene_prompt(T, t), 20261201000 + v, v, fr, ti, se, style)
+            low = p.lower()
+            assert low.count(" view") <= 2, p                       # one framing only
+            scene = K.scene_prompt(T, t).lower()
+            added = [x for x in ti if x.lower() in low and x.lower() not in scene]
+            assert len(added) <= 1, p                                # one time of day at most
+            if re.search(r"\b(dawn|dusk|twilight|night|moonlit|evening|morning|\d{1,2}\s*am)\b", scene):
+                assert not added, p                                  # the scene's own time wins
+            if folder == "sanctuary":
+                assert not any(x in low for x in ("porch", "window of", "summer", "winter",
+                                                   "spring", "autumn", "golden hour")), p
+            assert "no text" in low and "no people" in low
+
+
+
+@pytest.mark.parametrize("wf", sorted(f for f in os.listdir(os.path.join(ROOT, ".github", "workflows"))
+                                      if f.endswith(".yml")))
+def test_ace_step_is_built_portably(wf):
+    """A native build cached on one runner crashed with SIGILL on runners with
+    another CPU; every build must be portable (and use the new cache key)."""
+    text = open(os.path.join(ROOT, ".github", "workflows", wf), encoding="utf-8").read()
+    if "ace-synth" in text and "cmake .." in text:
+        assert "-DGGML_NATIVE=OFF" in text, wf
+    assert "openblas-v1" not in text, wf

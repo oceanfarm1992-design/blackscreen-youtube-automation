@@ -127,12 +127,14 @@ def produce_one(theme, fmt, out_dir, hours, seed, run_date, volume=None):
     gta = os.path.join(HERE, "generate_theme_audio.py")
     mv = os.path.join(HERE, "make_animated_video.py")
 
+    fmt_scene = K.render_scene(T, theme, fmt, seed, variant, stem) if K.scene_wanted(T, fmt) else []
+
     def animate(seconds, width, height, segment=None):
         cmd = [sys.executable, mv, "--audio", audio, "--duration-seconds", str(seconds),
                "--width", str(width), "--height", str(height),
                "--color", T.accent_for(key), "--icon", ICON, "--topic", T.topic_for(key),
                "--dim", str(T.VISUAL_DIM), "--seed", str(seed), "--out", video,
-               "--info", K.info_path(video)] + variant
+               "--info", K.info_path(video)] + variant + fmt_scene
         if segment:
             cmd += ["--segment-seconds", str(segment)]
         run(cmd)
@@ -163,6 +165,7 @@ def produce_one(theme, fmt, out_dir, hours, seed, run_date, volume=None):
             engine = "acestep"
         animate(SHORT_SECONDS, 1080, 1920)
         ai = ["--ai-music", "--ai-layers", ai_layers] if engine == "acestep" else []
+        ai += ["--ai-visual"] if fmt_scene else []
         run([sys.executable, mm, "--theme", key, "--format", "short", "--out", meta] + vol + ai)
     elif has_ai_clips:
         run([sys.executable, bla, "--theme", key, "--seconds", str(LONG_LOOP_SECONDS),
@@ -177,6 +180,9 @@ def produce_one(theme, fmt, out_dir, hours, seed, run_date, volume=None):
         run([sys.executable, mm, "--theme", key, "--format", "long", "--hours", str(hours),
              "--out", meta] + vol)
 
+    if fmt_scene:
+        K._merge_info(K.info_path(video),
+                      scene_prompt=K._read_info(K.info_path(fmt_scene[1])).get("scene"))
     K.add_making_of(meta, K.info_path(audio), K.info_path(video))
     import llm_copy  # optional unique opening paragraph (OPENROUTER_API_KEY)
     llm_copy.enrich_metadata(meta, T.BRAND_NAME, theme, fmt, volume, seed)
@@ -199,6 +205,7 @@ def produce_one(theme, fmt, out_dir, hours, seed, run_date, volume=None):
         "thumbnail": thumbnail_rel,
         "metadata": os.path.relpath(meta, ROOT),
         "music_engine": engine,
+        "visual_engine": "flux-scene" if fmt_scene else "procedural",
         "qc": report,
         "status": "queued" if not report["problems"] else "qc_failed",
     }

@@ -53,6 +53,8 @@ ANGLES = (
 _BANNED = re.compile(
     r"https?://|www\.|@|#|\bAI\b|artificial intelligence|language model|"
     r"\bcures?\b|\btreat(s|ment)?\b|therap|clinical|proven|guarantee|diagnos|"
+    r"heal|anxiety|anxious|insomnia|relief|relieve|stress-free|miracle|cellular|detox|cleanse|"
+    r"\bbab(y|ies)\b|\bkids?\b|child|toddler|infant|newborn|"
     r"black screen|subscribe|like and",
     re.I,
 )
@@ -146,7 +148,8 @@ def build_prompt(brand, theme, fmt, volume, title, angle):
         f"This is volume {volume or 1} of the theme; open from this angle: {angle}.\n\n"
         "Rules: 2-3 sentences, 45-75 words, calm and warm, second person. Fresh wording -- "
         "do not reuse phrases from the theme text above. No hashtags, emoji, links, "
-        "calls to subscribe, or health/medical claims. Do not mention AI or how it was "
+        "calls to subscribe, health or medical claims (no healing, anxiety, insomnia, "
+        "stress relief), or mentions of babies or children. Do not mention AI or how it was "
         "made. Reply with the paragraph only."
     )
 

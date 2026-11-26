@@ -48,16 +48,16 @@ THEMES = [
         "synth": "none",
         "tone": "432", "beat": "delta", "beat_type": "binaural",
         "emoji": "\U0001F4A7",  # 💧
-        "short_title": "Still Water \U0001F4A7 432 Hz Anxiety Relief & Sleep #shorts",
-        "long_title": "Still Water \U0001F4A7 14 Minute 432 Hz Delta Wave Sound Bath for Anxiety Relief & Sleep | Visualizer",
+        "short_title": "Still Water \U0001F4A7 432 Hz Calm & Sleep #shorts",
+        "long_title": "Still Water \U0001F4A7 14 Minute 432 Hz Delta Wave Sound Bath for Calm & Sleep | Visualizer",
         "description": (
             "A still, 432 Hz tuned tone with gentle delta-rate binaural "
-            "beats — a calm sound bath for anxiety relief and deep rest. "
+            "beats — a calm sound bath for quiet evenings and deep rest. "
             "Use headphones for the binaural effect."
         ),
         "tags": [
-            "432 hz", "sound bath", "anxiety relief music", "delta waves",
-            "binaural beats sleep", "meditation music", "healing frequency",
+            "432 hz", "sound bath", "calm meditation music", "delta waves",
+            "binaural beats sleep", "meditation music", "solfeggio frequency",
             "ambient visualizer", "sleep music", "calm music",
             "relaxation music", "deep sleep music",
         ],
@@ -77,9 +77,9 @@ THEMES = [
         ),
         "tags": [
             "963 hz", "crown chakra", "sound bath", "solfeggio frequencies",
-            "meditation music", "spiritual music", "healing frequency",
+            "meditation music", "spiritual music", "solfeggio frequency",
             "ambient visualizer", "calm music", "deep meditation",
-            "relaxation music", "chakra healing",
+            "relaxation music", "chakra meditation",
         ],
     },
     {
@@ -89,16 +89,16 @@ THEMES = [
         "tone": "396", "beat": "theta", "beat_type": "isochronic",
         "emoji": "\U0001FAB4",  # 🪴
         "short_title": "Root Anchor \U0001FAB4 396 Hz Grounding Sound Bath #shorts",
-        "long_title": "Root Anchor \U0001FAB4 14 Minute 396 Hz Grounding Sound Bath, Release Fear & Anxiety | Visualizer",
+        "long_title": "Root Anchor \U0001FAB4 14 Minute 396 Hz Grounding Sound Bath for Calm Meditation | Visualizer",
         "description": (
             "The grounding 396 Hz Solfeggio tone with theta-rate isochronic "
-            "pulses — a steady anchor for releasing fear and anxiety. "
+            "pulses — a steady, grounding anchor for calm meditation. "
             "Works on speakers or headphones."
         ),
         "tags": [
             "396 hz", "grounding meditation", "sound bath",
-            "solfeggio frequencies", "anxiety relief music", "theta waves",
-            "meditation music", "ambient visualizer", "healing frequency",
+            "solfeggio frequencies", "calm meditation music", "theta waves",
+            "meditation music", "ambient visualizer", "solfeggio frequency",
             "calm music", "relaxation music", "isochronic tones",
         ],
     },
@@ -118,9 +118,9 @@ THEMES = [
         ),
         "tags": [
             "639 hz", "singing bowl", "sound bath", "solfeggio frequencies",
-            "heart chakra", "meditation music", "healing frequency",
+            "heart chakra", "meditation music", "solfeggio frequency",
             "ambient visualizer", "relaxation music", "calm music",
-            "chakra healing", "tibetan bowl meditation",
+            "chakra meditation", "tibetan bowl meditation",
         ],
     },
     {
@@ -138,25 +138,25 @@ THEMES = [
         ),
         "tags": [
             "852 hz", "third eye", "sound bath", "solfeggio frequencies",
-            "intuition meditation", "meditation music", "healing frequency",
+            "intuition meditation", "meditation music", "solfeggio frequency",
             "ambient visualizer", "calm music", "relaxation music",
-            "chakra healing", "spiritual music",
+            "chakra meditation", "spiritual music",
         ],
     },
     {
         "key": "cellular_renewal",
-        "name": "Cellular Renewal",
+        "name": "Green Renewal",
         "synth": "resonance_drone",
         "tone": "285", "tone_soft": True, "tone_gain": 0.1,
         "emoji": "\U0001F331",  # 🌱
-        "short_title": "Cellular Renewal \U0001F331 285 Hz Healing Drone #shorts",
-        "long_title": "Cellular Renewal \U0001F331 14 Minute 285 Hz Healing Frequency Drone Sound Bath | Visualizer",
+        "short_title": "Green Renewal \U0001F331 285 Hz Meditation Drone #shorts",
+        "long_title": "Green Renewal \U0001F331 14 Minute 285 Hz Frequency Drone Sound Bath | Visualizer",
         "description": (
             "A slow generative drone under the 285 Hz Solfeggio tone — "
             "deep, restorative ambience for rest and renewal."
         ),
         "tags": [
-            "285 hz", "healing frequency", "sound bath", "solfeggio frequencies",
+            "285 hz", "solfeggio frequency", "sound bath", "solfeggio frequencies",
             "drone music", "meditation music", "ambient visualizer",
             "calm music", "relaxation music", "deep sleep music",
             "generative music", "restorative music",
@@ -164,22 +164,22 @@ THEMES = [
     },
     {
         "key": "miracle_tone",
-        "name": "Miracle Tone",
+        "name": "Golden Tone",
         "synth": "none",
         "tone": "528", "tone_soft": True, "beat": "delta", "beat_type": "binaural",
         "tone_gain": 0.13,
         "emoji": "\U0001F33F",  # 🍃
-        "short_title": "Miracle Tone \U0001F33F 528 Hz Sound Bath for Sleep #shorts",
-        "long_title": "Miracle Tone \U0001F33F 14 Minute 528 Hz Solfeggio Sound Bath with Delta Waves for Sleep | Visualizer",
+        "short_title": "Golden Tone \U0001F33F 528 Hz Sound Bath for Sleep #shorts",
+        "long_title": "Golden Tone \U0001F33F 14 Minute 528 Hz Solfeggio Sound Bath with Delta Waves for Sleep | Visualizer",
         "description": (
-            "The 528 Hz \"miracle tone\" blended with gentle delta-rate "
+            "The 528 Hz tone blended with gentle delta-rate "
             "binaural beats — a calm sound bath for deep, restful sleep."
         ),
         "tags": [
             "528 hz", "solfeggio frequencies", "sound bath", "delta waves",
-            "binaural beats sleep", "deep sleep music", "healing frequency",
+            "binaural beats sleep", "deep sleep music", "solfeggio frequency",
             "meditation music", "ambient visualizer", "calm music",
-            "relaxation music", "miracle tone",
+            "relaxation music", "528 hz meditation",
         ],
     },
     {
@@ -197,7 +197,7 @@ THEMES = [
         ),
         "tags": [
             "singing bowl", "om frequency", "sound bath", "136 hz",
-            "tibetan meditation", "meditation music", "healing frequency",
+            "tibetan meditation", "meditation music", "solfeggio frequency",
             "ambient visualizer", "calm music", "relaxation music",
             "deep meditation", "chanting",
         ],
@@ -219,7 +219,7 @@ THEMES = [
             "theta waves", "binaural beats meditation", "drone music",
             "sound bath", "deep meditation", "meditation music",
             "ambient visualizer", "calm music", "relaxation music",
-            "generative music", "brain waves", "healing frequency",
+            "generative music", "theta binaural", "solfeggio frequency",
         ],
     },
     {
@@ -239,7 +239,7 @@ THEMES = [
             "pink noise", "sound bath", "174 hz", "deep sleep music",
             "grounding frequency", "meditation music", "ambient visualizer",
             "calm music", "relaxation music", "white noise",
-            "healing frequency", "sleep sounds",
+            "solfeggio frequency", "sleep sounds",
         ],
     },
 ]
@@ -249,13 +249,13 @@ BRAND_TAGLINE = "Pure Tone. Deep Calm."
 
 GLOBAL_TAGS = [
     "sound bath", "solfeggio frequencies", "meditation music",
-    "healing frequency", "ambient visualizer", "calm music",
-    "relaxation music", "deep sleep music", "anxiety relief music",
+    "solfeggio frequency", "ambient visualizer", "calm music",
+    "relaxation music", "deep sleep music", "calm meditation music",
     "binaural beats", "singing bowl", "drone music", "generative music",
     "background music for studying", "sleep music",
 ]
 
-PERFECT_FOR = "sound baths, meditation, deep sleep, anxiety relief, and relaxation"
+PERFECT_FOR = "sound baths, meditation, deep sleep, and relaxation"
 
 # Second sentence of every description: 'How to use: play at a low,
 # comfortable volume to <HOW_TO>.' (see scripts/channel_kit.py).
@@ -265,7 +265,7 @@ PLAYLISTS = {
     "solfeggio": {
         "title": "Solfeggio Sound Baths \U00002728",
         "description": "Pure Solfeggio frequency sound baths for "
-                       "meditation, calm, and healing. Ambient visualizer.",
+                       "meditation, calm, and reflection. Ambient visualizer.",
         "themes": ["crown_light", "root_anchor", "heart_bloom", "third_eye_drift", "miracle_tone"],
     },
     "sleep_frequencies": {
@@ -277,12 +277,12 @@ PLAYLISTS = {
     "singing_bowl": {
         "title": "Singing Bowl Sound Baths \U0001F6D5",
         "description": "Tibetan singing bowl overtones layered with "
-                       "healing frequencies. Ambient visualizer.",
+                       "Solfeggio frequencies. Ambient visualizer.",
         "themes": ["singing_bowl_sanctuary"],
     },
     "generative_drone": {
         "title": "Generative Drones & Frequencies \U0001F300",
-        "description": "Generative drone soundscapes layered with healing "
+        "description": "Generative drone soundscapes layered with Solfeggio "
                        "frequencies for deep meditation and renewal. Ambient visualizer.",
         "themes": ["cellular_renewal", "theta_gateway"],
     },
@@ -355,9 +355,31 @@ def topic_for(theme_key: str) -> str:
 # render_ai_music). Any failure falls back to the synth for that upload, and
 # every AI upload says so in its description and is flagged as synthetic.
 ACESTEP_FORMATS = ("short",)
-ACESTEP_STYLE = "meditation music, healing ambient pads, slow and spacious"
+ACESTEP_STYLE = "meditation music, warm ambient pads, slow and spacious"
 # Nature bed overrides (the exact tones are added on top either way).
 ACESTEP_AMBIENCE = {"pink_noise_veil": "pink_noise", "cellular_renewal": "ambience_air"}
+
+
+# ---- Scene images: a FLUX schnell scene per video (scripts/scene_image.py),
+# animated by our own code. Not switched on for uploads yet (no SCENE_FORMATS):
+# a manual test run with "scenes" = true uses them without uploading.
+SCENE_PROMPTS = {
+    "still_water": "a perfectly still lake at dawn with soft mist and reflections",
+    "crown_light": "golden light rays breaking through clouds above a mountain peak",
+    "root_anchor": "an ancient tree with massive roots on a mossy forest floor",
+    "heart_bloom": "a lotus flower blooming on a calm pond in soft pink light",
+    "third_eye_drift": "a violet starry sky over a quiet desert at night",
+    "cellular_renewal": "sunlight filtering through green leaves after rain",
+    "miracle_tone": "a peaceful green valley with a gentle river in golden light",
+    "singing_bowl_sanctuary": "a Tibetan singing bowl on a wooden floor in a sunlit meditation hall",
+    "theta_gateway": "a stone archway opening onto a misty sea at sunrise",
+    "pink_noise_veil": "a soft veil of pink mist over a calm sea at dawn",
+}
+SCENE_STYLE = ("serene photorealistic nature photography, soft natural light, calm, "
+               "highly detailed")
+SCENE_FRAMINGS = ("wide establishing view", "medium view", "low-angle view",
+                  "close view with shallow depth of field")
+SCENE_WEATHER = {}
 
 
 DESCRIPTION_FOOTER = (

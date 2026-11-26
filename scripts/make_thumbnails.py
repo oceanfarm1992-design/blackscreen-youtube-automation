@@ -44,13 +44,13 @@ FONT_CANDIDATES = [
 # headline lines + accent glow colour per theme
 STYLES = {
     "rain_drops":          (["SOFT RAIN", "& WATER DROPS"], (60, 150, 200)),
-    "solfeggio_heal":      (["432·528·741 Hz", "HEALING SLEEP"], (70, 90, 210)),
+    "solfeggio_heal":      (["432·528·741 Hz", "DEEP SLEEP"], (70, 90, 210)),
     "solfeggio_spirit":    (["528·741·963 Hz", "BODY & SPIRIT"], (150, 80, 210)),
     "solfeggio_deepsleep": (["SOLFEGGIO + DELTA", "DEEP SLEEP"], (60, 100, 200)),
     "om_136":              (["OM 136 Hz", "MEDITATION"], (215, 150, 60)),
     "963hz_awakening":     (["963 Hz", "CROWN CHAKRA"], (150, 90, 220)),
     "852hz_intuition":     (["852 Hz", "THIRD EYE"], (110, 90, 220)),
-    "741hz_clarity":       (["741 Hz", "CLEANSE & CLARITY"], (70, 180, 150)),
+    "741hz_clarity":       (["741 Hz", "CLEAR MIND"], (70, 180, 150)),
     # already-shipped themes, for --all / --stale regeneration
     "rooftop_rain":        (["RAIN ON ROOFTOP", "& GENTLE THUNDER"], (90, 130, 180)),
     "rain":                (["RAIN SOUNDS", "FOR SLEEPING"], (60, 140, 190)),

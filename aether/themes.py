@@ -113,17 +113,17 @@ THEMES = [
         "name": "Abyssal Silence",
         "synth": "abyssal_silence",
         "emoji": "\U0001F30C",  # 🌌
-        "short_title": "Abyssal Silence \U0001F30C Dark Ambient for Anxiety Relief #shorts",
-        "long_title": "Abyssal Silence \U0001F30C 14 Minute Dark Ambient for Anxiety Relief & Deep Sleep | Dark Ambient Visualizer",
+        "short_title": "Abyssal Silence \U0001F30C Dark Ambient for Calm #shorts",
+        "long_title": "Abyssal Silence \U0001F30C 14 Minute Dark Ambient for Calm & Deep Sleep | Dark Ambient Visualizer",
         "description": (
             "A still, low drone chord over a soft dark noise floor — deep "
-            "stillness for anxiety relief, calm, and dark, restful sleep."
+            "stillness for calm, quiet evenings, and dark, restful sleep."
         ),
         "tags": [
-            "dark ambient", "anxiety relief music", "drone music",
+            "dark ambient", "calm ambient music", "drone music",
             "deep sleep music", "dark drone", "calm music",
             "ambient music", "relaxing dark music", "sleep sounds",
-            "stress relief music", "meditation music",
+            "slow ambient music", "meditation music",
         ],
     },
     {
@@ -206,17 +206,17 @@ THEMES = [
         "synth": "sleeping",
         "tone": "432", "beat": "delta", "beat_type": "binaural",
         "emoji": "\U0001F319",  # 🌙
-        "short_title": "Calm the Night \U0001F319 432 Hz Anxiety Relief & Sleep #shorts",
-        "long_title": "Calm the Night \U0001F319 14 Minute 432 Hz Anxiety Relief & Deep Sleep Soundscape | Dark Ambient Visualizer",
+        "short_title": "Calm the Night \U0001F319 432 Hz Calm & Sleep #shorts",
+        "long_title": "Calm the Night \U0001F319 14 Minute 432 Hz Calm & Deep Sleep Soundscape | Dark Ambient Visualizer",
         "description": (
             "A 432 Hz tuned soundscape with gentle delta-rate binaural beats "
-            "over warm sleep music, for insomnia relief and deep, restorative "
+            "over warm sleep music, for quiet nights and deep, restful "
             "sleep. Use headphones for the binaural effect."
         ),
         "tags": [
-            "432 hz", "anxiety relief music", "sleep music", "deep sleep music",
-            "binaural beats sleep", "delta waves", "insomnia relief music",
-            "meditation music", "healing frequency",
+            "432 hz", "calm ambient music", "sleep music", "deep sleep music",
+            "binaural beats sleep", "delta waves", "night sleep music",
+            "meditation music", "432 hz music",
             "calm music", "relaxing sleep music",
         ],
     },
@@ -235,9 +235,9 @@ THEMES = [
         ),
         "tags": [
             "deep sleep music", "binaural beats sleep", "restorative sleep",
-            "sleep music", "brain waves", "insomnia relief music",
+            "sleep music", "theta binaural", "night sleep music",
             "meditation music", "relaxing music",
-            "healing music", "calm sleep music",
+            "dark sleep music", "calm sleep music",
         ],
     },
     {
@@ -416,7 +416,7 @@ PLAYLISTS = {
     "sleep_meditation": {
         "title": "Dark Ambient Sleep & Meditation \U0001F319",
         "description": "Dark, warm soundscapes and binaural beats for "
-                       "anxiety relief, meditation, and deep sleep.",
+                       "calm evenings, meditation, and deep sleep.",
         "themes": ["calm_the_night", "slumber_of_ash"],
     },
     "cinematic": {
@@ -479,6 +479,35 @@ def topic_for(theme_key: str) -> str:
 # every AI upload says so in its description and is flagged as synthetic.
 ACESTEP_FORMATS = ("short",)
 ACESTEP_STYLE = "dark ambient, cinematic drone, slow evolving textures"
+
+
+# ---- Scene images: a FLUX schnell scene per video (scripts/scene_image.py),
+# animated by our own code. Not switched on for uploads yet (no SCENE_FORMATS):
+# a manual test run with "scenes" = true uses them without uploading.
+SCENE_PROMPTS = {
+    "void_drone": "an endless dark cosmic void with faint distant stars and drifting ash",
+    "abyssal_silence": "a dark deep-sea abyss with faint blue light filtering down",
+    "ember_focus": "a dim stone room lit by glowing embers in an iron brazier",
+    "cosmic_drift": "a vast purple nebula drifting slowly through deep space",
+    "creative_flow": "a dark writer's desk by a rain-streaked gothic window, a single candle",
+    "shadow_ink": "an old desk with ink, quill and parchment in deep shadow and candlelight",
+    "calm_the_night": "a dark forest under a full moon with soft mist between the trees",
+    "slumber_of_ash": "a quiet landscape of soft grey ash and dim embers at night",
+    "ethereal_ruins": "ancient misty stone ruins under a pale moon",
+    "ember_solitude": "a lone campfire burning low in a dark empty valley",
+    "markov_chamber": "a vast dark stone chamber with faint shafts of light",
+    "ash_rain_wind": "ash falling like rain over a dark windswept moor",
+    "black_hole": "a black hole with a glowing accretion disk in deep space",
+    "monastic_echoes": "a candlelit gothic monastery cloister at night",
+    "obsidian_tower": "a tall black obsidian tower under a stormy dark sky",
+}
+SCENE_STYLE = ("dark atmospheric digital painting, cinematic lighting, highly detailed, "
+               "moody and calm")
+SCENE_FRAMINGS = ("wide establishing view", "medium view", "low-angle view",
+                  "close view with shallow depth of field")
+SCENE_TIMES = ("at dusk", "under a pale moon", "at blue hour", "in the deep of night")
+SCENE_SEASONS = ()
+SCENE_WEATHER = {"ash_rain_wind": "rain"}
 
 
 DESCRIPTION_FOOTER = (
