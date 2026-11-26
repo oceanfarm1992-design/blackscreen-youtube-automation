@@ -387,6 +387,9 @@ SCENE_FRAMINGS = ("wide establishing view", "medium view", "cinematic wide shot"
 SCENE_TIMES = ()      # space has no time of day
 SCENE_SEASONS = ()    # ...and no seasons
 SCENE_WEATHER = {}
+# Long videos with AI scenes: the lights our own colour grade can give the
+# story's shots (see make_animated_video.GRADES).
+STORY_GRADES = ("natural", "warm", "deep", "cool")              # space: colour moods, no times of day
 
 
 DESCRIPTION_FOOTER = (

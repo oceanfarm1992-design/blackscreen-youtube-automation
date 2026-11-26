@@ -1035,12 +1035,13 @@ def test_every_channel_has_a_scene_for_every_theme():
             assert key in T.SCENE_PROMPTS and w == "rain"
 
 
-def test_scene_test_switch_is_for_manual_short_tests_only():
+def test_scene_test_switch_is_for_manual_tests_only():
     T = THEMES["hearth"]                       # not switched on for uploads
     env = {"REPLICATE_API_KEY": "k"}
     assert not K.scene_wanted(T, "short", env)
+    assert not K.scene_wanted(T, "long", env)
     assert K.scene_wanted(T, "short", dict(env, SCENE_TEST="true"))
-    assert not K.scene_wanted(T, "long", dict(env, SCENE_TEST="true"))
+    assert K.scene_wanted(T, "long", dict(env, SCENE_TEST="true"))      # the long-video story
     assert not K.scene_wanted(T, "short", {"SCENE_TEST": "true"})       # still needs the key
 
 
@@ -1143,3 +1144,331 @@ def test_ace_step_is_built_portably(wf):
     if "ace-synth" in text and "cmake .." in text:
         assert "-DGGML_NATIVE=OFF" in text, wf
     assert "openblas-v1" not in text, wf
+
+
+# --------------------------------------------------------------------------- #
+# Long videos: AI music suite + AI scene story (test-only for now)
+
+import make_animated_video as MV  # noqa: E402
+
+
+def test_story_plan_gives_12_shots_from_4_images_for_a_feature():
+    shots = MV.story_plan(4, 870, seed=11, topic="water")
+    assert len(shots) == 12
+    assert abs(sum(s["length"] for s in shots) - 870) < 1e-6
+    # every image used 3 ways, each time in another light and with another move
+    for img in range(4):
+        mine = [s for s in shots if s["image"] == img]
+        assert len(mine) == 3
+        assert len({s["grade"] for s in mine}) == 3
+        assert len({s["move"] for s in mine}) == 3
+    # grouped by light, in story order (evening -> night -> dawn)
+    order = [MV.STORY_ORDER.index(s["grade"]) for s in shots]
+    assert order == sorted(order)
+
+
+def test_story_hour_loop_has_passes_that_differ():
+    shots = MV.story_plan(4, 3600, seed=5, topic="neutral", periodic=True)
+    assert len(shots) == 36 and abs(shots[0]["length"] - 100) < 1e-6
+    passes = [shots[i * 12:(i + 1) * 12] for i in range(3)]
+    combos = [{(s["image"], s["grade"], s["weather"], s["move"], s["flip"]) for s in p}
+              for p in passes]
+    assert combos[0] != combos[1] != combos[2] != combos[0]
+    assert MV.story_plan(4, 3600, seed=5, periodic=True) == MV.story_plan(4, 3600, seed=5,
+                                                                         periodic=True)
+
+
+def test_story_respects_channel_lights_and_rain_themes():
+    shots = MV.story_plan(4, 870, seed=3, topic="void", grades=["natural", "deep", "cool", "warm"])
+    assert {s["grade"] for s in shots} <= {"natural", "deep", "cool", "warm"}
+    assert "rain" not in {s["weather"] for s in shots}
+    rainy = MV.story_plan(4, 870, seed=3, topic="water", weather="rain")
+    assert sum(s["weather"] == "rain" for s in rainy) >= 4
+    fire = MV.story_plan(4, 870, seed=3, topic="fire")
+    assert {s["weather"] for s in fire} <= {"motes", "clear"}       # no rain indoors by a fire
+
+
+def test_every_channel_story_light_exists():
+    for folder, T in THEMES.items():
+        for g in getattr(T, "STORY_GRADES", ()):
+            assert g in MV.GRADES, (folder, g)
+
+
+def test_story_frames_render_crossfade_and_loop_seamlessly(tmp_path):
+    from PIL import Image
+    rng = np.random.default_rng(0)
+    paths = []
+    for i in range(2):
+        p = tmp_path / f"s{i}.png"
+        Image.fromarray(rng.integers(0, 255, (90, 160, 3), dtype=np.uint8)).save(p)
+        paths.append(str(p))
+    n, frame, shots = MV.story_frame_maker(12, 64, 36, paths, "7aa86b", 1, "water",
+                                           periodic=True, weather="rain")
+    assert n == 12 * MV.FPS and len(shots) == 6
+    f0, last = frame(0).astype(int), frame(n - 1).astype(int)
+    assert f0.shape == (36, 64, 3)
+    # the last frame flows into the first: closer to it than to a random frame
+    assert np.abs(last - f0).mean() < np.abs(frame(n // 2).astype(int) - f0).mean() + 1
+
+
+def test_suite_lengths_add_up():
+    for seconds, loop in ((870, False), (900, True), (600, True)):
+        n = A.suite_pieces(seconds)
+        p = A.piece_seconds(seconds, n, loop)
+        joined = n * p - (n - 1) * A.SUITE_CROSSFADE - (A.SUITE_CROSSFADE if loop else 0)
+        assert abs(joined - seconds) < 1e-6
+        assert 100 < p < 160                    # ~2-minute pieces: fast enough on a CPU
+    assert A.suite_pieces(870) == 7
+
+
+def test_suite_pieces_vary_key_mood_and_tempo():
+    reqs = [A.piece_request("soft guitar", 130, 77, 4, None, i) for i in range(7)]
+    assert len({r["seed"] for r in reqs}) == 7
+    assert len({A.piece_mood(77, i) for i in range(7)}) == 7
+    keys = {r["keyscale"] for r in reqs}
+    assert len(keys) == 2 and A.relative_key(reqs[0]["keyscale"]) == reqs[1]["keyscale"]
+    assert all(56 <= r["bpm"] <= 84 for r in reqs) and len({r["bpm"] for r in reqs}) > 2
+    assert all(r["lyrics"] == "[Instrumental]" for r in reqs)
+    tone = [A.piece_request("x", 130, 77, 4, "C", i)["keyscale"] for i in range(4)]
+    assert set(tone) == {"C major", "C minor"}   # stays in the tones' key
+
+
+def test_relative_keys():
+    assert A.relative_key("D major") == "B minor"
+    assert A.relative_key("A minor") == "C major"
+    assert A.relative_key("E flat major") == "C minor"
+    assert A.relative_key("F# minor") == "A major"
+
+
+def test_suite_join_crossfades_and_loops():
+    sr = 1000
+    pieces = [np.full((5000, 2), v, np.float32) for v in (0.1, 0.2, 0.3)]
+    x = A.join_pieces(pieces, sr, xf=1.0)
+    assert len(x) == 3 * 5000 - 2 * 1000
+    y = A.join_pieces(pieces, sr, xf=1.0, loop=True)
+    assert len(y) == 3 * 5000 - 3 * 1000
+    assert abs(y[0, 0] - y[-1, 0]) < 0.01        # the end flows into the start
+
+
+def test_suite_renders_end_to_end_with_a_stand_in_model(tmp_path):
+    import json
+    import subprocess
+    import soundfile as sf
+    fake = tmp_path / "fake-synth"
+    fake.write_text(
+        "#!" + sys.executable + "\n"
+        "import json, sys, os, numpy as np, soundfile as sf\n"
+        "rp = sys.argv[sys.argv.index('--request') + 1]\n"
+        "req = json.load(open(rp))\n"
+        "if req['seed'] % 3 == 2: sys.exit(1)\n"          # some pieces fail
+        "n = int(req['duration'] * 8000); t = np.arange(n) / 8000\n"
+        "x = 0.3 * np.sin(2 * np.pi * (100 + req['seed'] % 50) * t)\n"
+        "sf.write(os.path.join(os.path.dirname(rp), 'request0.wav'), np.stack([x, x], 1), 8000)\n")
+    fake.chmod(0o755)
+    (tmp_path / "models").mkdir()
+    out, info = tmp_path / "suite.wav", tmp_path / "suite.json"
+    subprocess.run([sys.executable, os.path.join(SCRIPTS, "acestep_audio.py"), "--bin", str(fake),
+                    "--models", str(tmp_path / "models"), "--caption", "soft guitar",
+                    "--seconds", "600", "--pieces", "5", "--loop", "--seed", "100",
+                    "--variant", "3", "--out", str(out), "--info", str(info)], check=True)
+    x, sr = sf.read(out)
+    assert abs(len(x) / sr - 600) < 0.01
+    meta = json.loads(info.read_text())
+    assert meta["engine"] == "acestep" and meta["loop"] and 1 <= meta["pieces"] <= 5
+
+
+def test_chapters_follow_youtube_rules():
+    story = {"segment_seconds": 870, "chapters": [[0, "Dusk"], [290, "Deep night, soft rain"],
+                                                  [580, "Misty dawn"]]}
+    ch = K.chapter_list(story, 870)
+    assert ch[0][0] == 0 and len(ch) >= 3
+    assert all(b[0] - a[0] >= 10 for a, b in zip(ch, ch[1:]))
+    # a 3-hour video repeats an hour-long story
+    hour = {"segment_seconds": 3600, "chapters": [[i * 400, f"L{i % 3}"] for i in range(9)]}
+    ch3 = K.chapter_list(hour, 3 * 3600)
+    assert len(ch3) == 27 and ch3[-1][0] < 3 * 3600
+    ch10 = K.chapter_list(hour, 10 * 3600)
+    assert len(ch10) == 10 and ch10[1] == (3600, "Hour 2: L0")   # capped: one per hour
+    assert K.chapter_list({"segment_seconds": 870, "chapters": [[0, "Dusk"]]}, 870) == []
+
+
+def test_chapters_go_into_the_description(tmp_path):
+    import json
+    meta = tmp_path / "m.json"
+    meta.write_text(json.dumps({"title": "t", "description": "Lead.\n\nBody\n\n— Footer"}))
+    vinfo = tmp_path / "v_info.json"
+    vinfo.write_text(json.dumps({"story": {"segment_seconds": 870, "chapters": [
+        [0, "Dusk"], [290, "Deep night, soft rain"], [580, "Misty dawn"]]}}))
+    assert K.add_chapters(str(meta), str(vinfo), 870)
+    d = json.loads(meta.read_text())["description"]
+    assert "00:00 Dusk\n04:50 Deep night, soft rain\n09:40 Misty dawn" in d
+    assert d.index("Chapters") < d.index("— Footer")
+
+
+def test_making_of_describes_the_suite_and_the_story():
+    audio = {"engine": "acestep", "pieces": 7, "keys": ["D major", "B minor"],
+             "bpm_range": [60, 72], "bed_preset": "ambience_rain", "bed_db": -10, "loop": False}
+    video = {"scene": True, "topic": "water", "dim": 1.0, "scene_prompt": "a mossy creek",
+             "story": {"images": 4, "shots": 12, "shot_seconds": 72,
+                       "lights": ["dusk", "deep night", "misty dawn"], "weather": ["rain", "mist"]}}
+    line = K.making_of(audio, video)
+    assert "a suite of 7 pieces" in line and "D major and B minor" in line and "60-72 bpm" in line
+    assert "soft rain with far-off thunder" in line
+    assert "4 scene images" in line and "12 shots" in line and "FLUX schnell" in line
+    assert "dusk, deep night and misty dawn" in line and "soft rain and drifting mist" in line
+    assert not re.search(r"heal|anxiety|insomnia|baby|kids", line, re.I)
+
+
+def test_long_test_run_gets_ai_music_only_when_asked(tmp_path):
+    T = THEMES["manor"]
+    binary = tmp_path / "ace"
+    binary.write_text("")
+    env = {"ACESTEP_BIN": str(binary), "ACESTEP_MODELS": str(tmp_path)}
+    theme = T.THEMES[0]
+    assert K.acestep_wanted(T, theme, "short", env)
+    assert not K.acestep_wanted(T, theme, "long", env)                # not switched on yet
+    assert K.acestep_wanted(T, theme, "long", dict(env, SCENE_TEST="true"))
+
+
+def test_story_pictures_share_time_and_season_but_not_framing():
+    prompts = [SI.build_prompt("a mossy creek", 1234, 5, shot=i) for i in range(4)]
+    framings = [p.split(" of a mossy creek")[0] for p in prompts]
+    assert len(set(framings)) == 4
+    tails = {p.split("a mossy creek, ", 1)[1] for p in prompts}
+    assert len(tails) == 1                                            # same time, season, style
+
+
+def test_scene_thumbnail_background(tmp_path):
+    from PIL import Image
+    p = tmp_path / "s.png"
+    Image.new("RGB", (1344, 768), (200, 180, 160)).save(p)
+    bg = K.scene_background(str(p))
+    assert bg.size == (K.THUMB_W, K.THUMB_H)
+    a = np.asarray(bg, np.float32)
+    assert a[-10:, :40].mean() < a[:40, -40:].mean()                  # darker where the text goes
+    q = tmp_path / "flat.png"
+    Image.new("RGB", (1344, 768), (20, 20, 20)).save(q)
+    assert K.best_scene([str(q), str(p)]) in (str(p), str(q))
+
+
+def test_workflows_allow_time_for_long_ai_runs():
+    import yaml
+    for wf in os.listdir(os.path.join(ROOT, ".github", "workflows")):
+        if not wf.startswith("publish"):
+            continue
+        y = yaml.safe_load(open(os.path.join(ROOT, ".github", "workflows", wf)))
+        job = y["jobs"]["produce"]
+        assert job["timeout-minutes"] >= 240, wf
+        art = [s for s in job["steps"] if s.get("name", "").startswith("Keep the rendered")]
+        assert art and "_scene*.png" in art[0]["with"]["path"], wf
+
+
+# --------------------------------------------------------------------------- #
+# Scene pictures: our own imagee repo first, Replicate as backup
+
+def _fake_imagee(tmp_path, bad=()):
+    """A stand-in for imagee's generate.py with the same CLI and output."""
+    d = tmp_path / "imagee"
+    d.mkdir()
+    (d / "generate.py").write_text(
+        "import argparse, json, os\n"
+        "import numpy as np\n"
+        "from PIL import Image\n"
+        "ap = argparse.ArgumentParser()\n"
+        "for a in ('--prompt', '--size', '--seed', '--out'): ap.add_argument(a)\n"
+        "a = ap.parse_args()\n"
+        "w, h = map(int, a.size.split('x'))\n"
+        "ps = json.loads(a.prompt); os.makedirs(a.out, exist_ok=True); man = []\n"
+        f"bad = {list(bad)!r}\n"
+        "for i, p in enumerate(ps):\n"
+        "    assert 'no text' not in p\n"
+        "    rng = np.random.default_rng(i)\n"
+        "    arr = np.zeros((h, w, 3), np.uint8) if i in bad else rng.integers(0, 255, (h, w, 3), dtype=np.uint8)\n"
+        "    name = f'{i + 1:03d}-01-x.png'; Image.fromarray(arr).save(os.path.join(a.out, name))\n"
+        "    man.append({'file': name, 'prompt': p})\n"
+        "json.dump(man, open(os.path.join(a.out, 'manifest.json'), 'w'))\n")
+    return {"IMAGEE_PY": sys.executable, "IMAGEE_DIR": str(d)}
+
+
+def test_imagee_makes_the_pictures_first(tmp_path, monkeypatch):
+    env = _fake_imagee(tmp_path)
+    called = []
+    monkeypatch.setattr(SI, "generate", lambda *a, **k: called.append(a) or b"")
+    got = SI.make_pictures(["a creek", "a creek, low view"], "16:9", [1, 2],
+                           dict(env, REPLICATE_API_KEY="k"))
+    assert [g[1] for g in got] == ["SDXS-512", "SDXS-512"]
+    assert not called                                   # Replicate not needed
+
+
+def test_replicate_fills_in_for_a_failed_imagee_picture(tmp_path, monkeypatch):
+    import io
+    from PIL import Image
+    env = _fake_imagee(tmp_path, bad=(1,))              # picture 2 comes back black
+    buf = io.BytesIO()
+    Image.fromarray(np.random.default_rng(0).integers(0, 255, (768, 1344, 3), dtype=np.uint8)).save(buf, "PNG")
+    asked = []
+    monkeypatch.setattr(SI, "generate", lambda p, a, s, k: asked.append(p) or buf.getvalue())
+    got = SI.make_pictures(["one", "two"], "16:9", [1, 2], dict(env, REPLICATE_API_KEY="k"))
+    assert [g[1] for g in got] == ["SDXS-512", "FLUX schnell"] and asked == ["two"]
+    # imagee broken entirely -> Replicate makes both
+    broken = dict(env, IMAGEE_DIR=str(tmp_path / "missing"), REPLICATE_API_KEY="k")
+    assert [g[1] for g in SI.make_pictures(["a", "b"], "16:9", [1, 2], broken)] == ["FLUX schnell"] * 2
+    # neither source -> nothing (the video keeps the generated-cloud animation)
+    assert SI.make_pictures(["a"], "16:9", [1], {}) == [None]
+
+
+def test_imagee_prompt_drops_useless_negatives():
+    p = SI.build_prompt("a mossy creek", 5, 2)
+    assert SI.NO_TEXT in p and SI.NO_TEXT not in SI.imagee_prompt(p)
+
+
+def test_scenes_work_with_imagee_alone(tmp_path):
+    T = THEMES["manor"]
+    env = dict(_fake_imagee(tmp_path), SCENE_TEST="true")
+    assert K.scene_wanted(T, "long", env) and K.scene_wanted(T, "short", env)
+    assert not K.scene_wanted(T, "long", {"SCENE_TEST": "true"})    # no source at all
+
+
+def test_scene_image_cli_writes_a_story_set(tmp_path):
+    import json
+    import subprocess
+    env = dict(os.environ, **_fake_imagee(tmp_path))
+    env.pop("REPLICATE_API_KEY", None)
+    env.pop("REPLICATE_API_TOKEN", None)
+    subprocess.run([sys.executable, os.path.join(SCRIPTS, "scene_image.py"), "--prompt",
+                    "an old greenhouse among ferns", "--aspect", "16:9", "--shots", "4",
+                    "--seed", "9", "--variant", "2", "--out", str(tmp_path / "s{i}.png"),
+                    "--info", str(tmp_path / "s{i}_info.json")], check=True, env=env)
+    for i in range(4):
+        assert (tmp_path / f"s{i}.png").exists()
+        assert json.loads((tmp_path / f"s{i}_info.json").read_text())["model"] == "SDXS-512"
+    rec = K.scene_record([str(tmp_path / f"s{i}.png") for i in range(4)])
+    assert rec == {"scene_prompt": "an old greenhouse among ferns", "scene_models": ["SDXS-512"]}
+
+
+def test_making_of_names_the_image_model_actually_used():
+    video = {"scene": True, "topic": "water", "scene_prompt": "a creek", "layer": "motes",
+             "scene_models": ["SDXS-512", "FLUX schnell"]}
+    line = K.making_of({}, video)
+    assert "SDXS-512, an open AI image model run by our own image workflow" in line
+    assert "FLUX schnell" in line
+    assert "FLUX" not in K.making_of({}, dict(video, scene_models=["SDXS-512"]))
+
+
+@pytest.mark.parametrize("wf", sorted(f for f in os.listdir(os.path.join(ROOT, ".github", "workflows"))
+                                      if f.startswith("publish")))
+def test_workflows_set_up_imagee_before_producing(wf):
+    import yaml
+    y = yaml.safe_load(open(os.path.join(ROOT, ".github", "workflows", wf)))
+    steps = y["jobs"]["produce"]["steps"]
+    names = [s.get("name", "") for s in steps]
+    need = names.index("Scenes: needed this run?")
+    produce = names.index("Produce video(s) + QC")
+    assert need < names.index("imagee: install + test picture") < produce
+    folder = re.search(r"scenes_needed.py (\w+)", steps[need]["run"]).group(1)
+    assert os.path.exists(os.path.join(ROOT, folder, "themes.py"))
+    for s in steps[need + 1:produce]:
+        if "imagee" in s.get("name", ""):
+            assert s.get("continue-on-error") is True, s["name"]
+            assert "steps.scenes.outputs.needed == 'true'" in s["if"]
+    assert steps[produce]["env"]["REPLICATE_API_KEY"] == "${{ secrets.REPLICATE_API_KEY }}"

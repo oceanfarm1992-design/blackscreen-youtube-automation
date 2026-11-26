@@ -508,6 +508,9 @@ SCENE_FRAMINGS = ("wide establishing view", "medium view", "low-angle view",
 SCENE_TIMES = ("at dusk", "under a pale moon", "at blue hour", "in the deep of night")
 SCENE_SEASONS = ()
 SCENE_WEATHER = {"ash_rain_wind": "rain"}
+# Long videos with AI scenes: the lights our own colour grade can give the
+# story's shots (see make_animated_video.GRADES).
+STORY_GRADES = ("dusk", "deep", "cool", "night", "moonlight")      # dark fantasy
 
 
 DESCRIPTION_FOOTER = (

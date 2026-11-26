@@ -50,17 +50,19 @@ def run(cmd):
     subprocess.run(cmd, check=True)
 
 
-def feature_thumbnail(key, out_path, seed, volume):
-    """The theme's scenic thumbnail with a per-upload color grade and a
-    'VOL. N' badge, so no two uploads share a thumbnail. Falls back to the
-    committed image if anything goes wrong -- never blocks an upload."""
+def feature_thumbnail(key, out_path, seed, volume, scene=None):
+    """The theme's scenic thumbnail (or, with AI scenes, this video's best
+    scene picture) with a per-upload color grade and a 'VOL. N' badge, so no
+    two uploads share a thumbnail. Falls back to the committed image if
+    anything goes wrong -- never blocks an upload."""
     gen = os.path.join(THUMBS_GEN, f"{key}.png")
     src = gen if os.path.exists(gen) else THUMBNAIL
     try:
         import numpy as np
         from PIL import Image
 
-        img = Image.open(src).convert("RGB").resize((K.THUMB_W, K.THUMB_H))
+        img = (K.scene_background(scene) if scene
+               else Image.open(src).convert("RGB").resize((K.THUMB_W, K.THUMB_H)))
         img = K.grade_and_badge(img, volume, PILL_FILL, np.random.default_rng(seed))
         img.save(out_path, "PNG", optimize=True)
     except Exception as e:
@@ -127,7 +129,12 @@ def produce_one(theme, fmt, out_dir, hours, seed, run_date, volume=None):
     gta = os.path.join(HERE, "generate_theme_audio.py")
     mv = os.path.join(HERE, "make_animated_video.py")
 
-    fmt_scene = K.render_scene(T, theme, fmt, seed, variant, stem) if K.scene_wanted(T, fmt) else []
+    fmt_scene, story = [], []
+    if K.scene_wanted(T, fmt):
+        if fmt == "long":   # 4 pictures of one place -> a story of many shots
+            fmt_scene, story = K.render_story(T, theme, seed, variant, stem)
+        else:
+            fmt_scene = K.render_scene(T, theme, fmt, seed, variant, stem)
 
     def animate(seconds, width, height, segment=None):
         cmd = [sys.executable, mv, "--audio", audio, "--duration-seconds", str(seconds),
@@ -167,22 +174,34 @@ def produce_one(theme, fmt, out_dir, hours, seed, run_date, volume=None):
         ai = ["--ai-music", "--ai-layers", ai_layers] if engine == "acestep" else []
         ai += ["--ai-visual"] if fmt_scene else []
         run([sys.executable, mm, "--theme", key, "--format", "short", "--out", meta] + vol + ai)
-    elif has_ai_clips:
-        run([sys.executable, bla, "--theme", key, "--seconds", str(LONG_LOOP_SECONDS),
-             "--seed", str(seed), "--out", audio])
-        animate(hours * 3600, 1920, 1080, LONG_SEGMENT_SECONDS)
-        run([sys.executable, mm, "--theme", key, "--format", "long", "--hours", str(hours),
-             "--out", meta] + vol)
     else:
-        run([sys.executable, gta, "--theme", theme["synth"], "--loop-seconds", str(LONG_LOOP_SECONDS),
-             "--seed", str(seed), "--out", audio, "--info", K.info_path(audio)] + variant + freq)
+        # Hours-long: a seamless audio loop -- an ACE-Step suite when switched
+        # on (or on a test run), else the AI clip library or the synth.
+        ai_layers = None
+        if K.acestep_wanted(T, theme, "long"):
+            ai_layers = K.render_ai_music(T, theme, LONG_LOOP_SECONDS, seed, variant, stem,
+                                          audio, loop=True)
+            if ai_layers is None:
+                print("  ! ACE-Step suite failed; using the usual music for this upload")
+        if ai_layers is not None:
+            engine = "acestep"
+        elif has_ai_clips:
+            run([sys.executable, bla, "--theme", key, "--seconds", str(LONG_LOOP_SECONDS),
+                 "--seed", str(seed), "--out", audio])
+        else:
+            run([sys.executable, gta, "--theme", theme["synth"], "--loop-seconds",
+                 str(LONG_LOOP_SECONDS), "--seed", str(seed), "--out", audio,
+                 "--info", K.info_path(audio)] + variant + freq)
         animate(hours * 3600, 1920, 1080, LONG_SEGMENT_SECONDS)
+        ai = ["--ai-music", "--ai-layers", ai_layers] if engine == "acestep" else []
+        ai += ["--ai-visual"] if fmt_scene else []
         run([sys.executable, mm, "--theme", key, "--format", "long", "--hours", str(hours),
-             "--out", meta] + vol)
+             "--out", meta] + vol + ai)
 
     if fmt_scene:
-        K._merge_info(K.info_path(video),
-                      scene_prompt=K._read_info(K.info_path(fmt_scene[1])).get("scene"))
+        K._merge_info(K.info_path(video), **K.scene_record(story or [fmt_scene[1]]))
+    if fmt == "long":
+        K.add_chapters(meta, K.info_path(video), hours * 3600)
     K.add_making_of(meta, K.info_path(audio), K.info_path(video))
     import llm_copy  # optional unique opening paragraph (OPENROUTER_API_KEY)
     llm_copy.enrich_metadata(meta, T.BRAND_NAME, theme, fmt, volume, seed)
@@ -191,7 +210,9 @@ def produce_one(theme, fmt, out_dir, hours, seed, run_date, volume=None):
     # thumbnail. Shorts use an auto-selected video frame — skip the custom
     # thumbnail to save API quota (thumbnails.set costs 50 units).
     if fmt == "long":
-        thumbnail_rel = os.path.relpath(feature_thumbnail(key, thumb, seed, volume), ROOT)
+        thumbnail_rel = os.path.relpath(
+            feature_thumbnail(key, thumb, seed, volume,
+                              K.best_scene(story) if story else None), ROOT)
     else:
         thumbnail_rel = None
     report = qc(fmt, video, hours)
@@ -205,7 +226,7 @@ def produce_one(theme, fmt, out_dir, hours, seed, run_date, volume=None):
         "thumbnail": thumbnail_rel,
         "metadata": os.path.relpath(meta, ROOT),
         "music_engine": engine,
-        "visual_engine": "flux-scene" if fmt_scene else "procedural",
+        "visual_engine": ("flux-story" if story else "flux-scene" if fmt_scene else "procedural"),
         "qc": report,
         "status": "queued" if not report["problems"] else "qc_failed",
     }
