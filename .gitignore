@@ -39,3 +39,7 @@ Thumbs.db
 
 # Distribution audio exports (large WAVs; upload to the distributor, never commit)
 dist_music/
+
+# --- Local runner output (local/run.sh) ---
+runs/
+.venv/

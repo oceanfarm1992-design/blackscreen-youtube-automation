@@ -1472,3 +1472,38 @@ def test_workflows_set_up_imagee_before_producing(wf):
             assert s.get("continue-on-error") is True, s["name"]
             assert "steps.scenes.outputs.needed == 'true'" in s["if"]
     assert steps[produce]["env"]["REPLICATE_API_KEY"] == "${{ secrets.REPLICATE_API_KEY }}"
+
+
+# --------------------------------------------------------------------------- #
+# Local runner (no GitHub): same channels, same schedule
+
+def test_local_crontab_matches_the_workflow_schedule():
+    import yaml
+    wf_dir = os.path.join(ROOT, ".github", "workflows")
+    want = set()
+    names = {"publish.yml": "main"}
+    for wf in os.listdir(wf_dir):
+        if not wf.startswith("publish"):
+            continue
+        ch = names.get(wf, wf[len("publish-"):-len(".yml")])
+        y = yaml.safe_load(open(os.path.join(wf_dir, wf)))
+        crons = [c["cron"] for c in y[True]["schedule"]]
+        for slot, cron in enumerate(crons):
+            want.add((cron, ch, slot))
+    have = set()
+    for line in open(os.path.join(ROOT, "local", "crontab.txt")):
+        m = re.match(r"^(\d+)\s+(\d+)\s+\*\s+\*\s+\*\s+bash REPO/local/run.sh (\w+) (\d)", line)
+        if m:
+            have.add((f"{m.group(1)} {m.group(2)} * * *", m.group(3), int(m.group(4))))
+    assert have == want
+
+
+def test_local_runner_knows_every_channel_and_key():
+    run = open(os.path.join(ROOT, "local", "run.sh")).read()
+    env = open(os.path.join(ROOT, "local", "env.example")).read()
+    for ch in ("aether", "hearth", "horizon", "manor", "resonance", "sanctuary"):
+        assert ch in run and f"{ch.upper()}_YT_REFRESH_TOKEN=" in env
+    assert "YT_REFRESH_TOKEN=" in env and "YT_CLIENT_ID=" in env
+    assert "flock" in run                          # one video at a time
+    gi = open(os.path.join(ROOT, ".gitignore")).read()
+    assert ".env" in gi and "runs/" in gi

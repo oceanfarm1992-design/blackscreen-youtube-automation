@@ -1,0 +1,21 @@
+# The same schedule the GitHub workflows had. Times are UTC.
+#
+# Install (in the repo folder):   (crontab -l 2>/dev/null; sed "s#REPO#$PWD#g" local/crontab.txt) | crontab -
+# On a rented server, first set its clock to UTC:   sudo timedatectl set-timezone Etc/UTC
+# (If the machine runs on another time zone, shift the hours below.)
+#
+# m h  dom mon dow  command
+0  0  * * *  bash REPO/local/run.sh main 0       >/dev/null 2>&1
+0 12  * * *  bash REPO/local/run.sh main 1       >/dev/null 2>&1
+0  2  * * *  bash REPO/local/run.sh sanctuary 0  >/dev/null 2>&1
+0 14  * * *  bash REPO/local/run.sh sanctuary 1  >/dev/null 2>&1
+0  5  * * *  bash REPO/local/run.sh aether 0     >/dev/null 2>&1
+0 17  * * *  bash REPO/local/run.sh aether 1     >/dev/null 2>&1
+0  7  * * *  bash REPO/local/run.sh hearth 0     >/dev/null 2>&1
+0 19  * * *  bash REPO/local/run.sh hearth 1     >/dev/null 2>&1
+0  9  * * *  bash REPO/local/run.sh horizon 0    >/dev/null 2>&1
+0 21  * * *  bash REPO/local/run.sh horizon 1    >/dev/null 2>&1
+0 10  * * *  bash REPO/local/run.sh manor 0      >/dev/null 2>&1
+0 22  * * *  bash REPO/local/run.sh manor 1      >/dev/null 2>&1
+0 11  * * *  bash REPO/local/run.sh resonance 0  >/dev/null 2>&1
+0 23  * * *  bash REPO/local/run.sh resonance 1  >/dev/null 2>&1

@@ -24,6 +24,7 @@ Usage (from inside the repo folder):
     (AETHER_YT, SANCTUARY_YT, HORIZON_YT, RESONANCE_YT, MANOR_YT likewise)
 """
 import argparse
+import os
 import shutil
 import subprocess
 
@@ -38,6 +39,23 @@ SCOPES = [
 ]
 
 
+def write_env(path, pairs):
+    """Set NAME=value lines in a .env file (replacing an existing NAME line,
+    keeping everything else), readable only by you."""
+    import re
+    lines = open(path, encoding="utf-8").read().splitlines() if os.path.exists(path) else []
+    for name, val in pairs:
+        pat = re.compile(rf"^\s*{re.escape(name)}=")
+        hits = [i for i, l in enumerate(lines) if pat.match(l)]
+        if hits:
+            lines[hits[0]] = f"{name}={val}"
+        else:
+            lines.append(f"{name}={val}")
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+    os.chmod(path, 0o600)
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--client-secret", required=True)
@@ -46,6 +64,8 @@ def main():
                         "AETHER_YT, SANCTUARY_YT, HORIZON_YT, RESONANCE_YT or MANOR_YT")
     p.add_argument("--set-secrets", action="store_true",
                    help="store the token directly with gh (no copy-paste)")
+    p.add_argument("--env-file", default=None,
+                   help="store the values in this .env file (local runner, local/run.sh)")
     p.add_argument("--set-client", action="store_true",
                    help="also store the shared YT_CLIENT_ID / YT_CLIENT_SECRET "
                         "(done automatically for --prefix YT)")
@@ -61,7 +81,10 @@ def main():
     print(f"\nOAuth client used: {creds.client_id}")
     print("Every channel must use this SAME client (one Cloud project for the whole app).")
 
-    if args.set_secrets:
+    if args.env_file:
+        write_env(args.env_file, pairs)
+        print(f"\nSaved {', '.join(n for n, _ in pairs)} in {args.env_file}")
+    elif args.set_secrets:
         gh = shutil.which("gh") or r"C:\Program Files\GitHub CLI\gh.exe"
         print("\nSetting GitHub secrets via gh (run this inside the repo folder)...")
         for name, val in pairs:
