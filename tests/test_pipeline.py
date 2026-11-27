@@ -1507,3 +1507,54 @@ def test_local_runner_knows_every_channel_and_key():
     assert "flock" in run                          # one video at a time
     gi = open(os.path.join(ROOT, ".gitignore")).read()
     assert ".env" in gi and "runs/" in gi
+
+
+# --------------------------------------------------------------------------- #
+# Modal: same timetable, budget guard, no secrets in the image
+
+import modal_schedule as MS  # noqa: E402
+
+
+def test_modal_schedule_matches_the_local_crontab():
+    have = set()
+    for line in open(os.path.join(ROOT, "local", "crontab.txt")):
+        m = re.match(r"^(\d+)\s+(\d+)\s+\*\s+\*\s+\*\s+bash REPO/local/run.sh (\w+) (\d)", line)
+        if m:
+            have.add((int(m.group(2)), m.group(3), int(m.group(4))))
+    assert set(MS.SCHEDULE) == have and len(MS.SCHEDULE) == 14
+
+
+def test_modal_dispatcher_starts_one_feature_and_three_shorts_a_day():
+    d0 = date(2026, 11, 26)
+    for k in range(14):
+        d = d0 + timedelta(days=k)
+        due = [j for h in range(24) for j in MS.due_jobs(h, d)]
+        assert sum(f == "long" for *_, f in due) == 1, d
+        assert sum(f == "short" for *_, f in due) == 3, d
+
+
+def test_modal_budget_guard():
+    assert abs(MS.job_cost(3600, 4, 16384) - 0.3165) < 0.001       # ~$0.32/h feature box
+    assert MS.job_cost(3600, 0.25, 1024) < 0.02                     # tiny upload box
+    assert MS.PAUSE_AT <= MS.FREE_CREDIT + MS.MAX_BILL
+    assert MS.budget_allows(100, priority=True)                     # channels never pause
+    assert not MS.budget_allows(MS.PAUSE_AT, priority=False)        # other projects do
+    assert MS.budget_allows(5, priority=False)
+
+
+def test_modal_app_never_ships_secrets():
+    src = open(os.path.join(ROOT, "modal_app.py")).read()
+    ignore = re.search(r"IGNORE = \[(.*?)\]", src, re.S).group(1)
+    for pattern in ('".env"', '"client_secret*.json"', '".git"'):
+        assert pattern in ignore
+    assert 'Secret.from_name("youtube-automation")' in src
+    env = open(os.path.join(ROOT, "local", "env.example")).read()
+    assert not re.search(r"^\w+=.*#", env, re.M)                   # no inline comments
+
+
+def test_modal_app_loads():
+    pytest.importorskip("modal")
+    import importlib
+    sys.path.insert(0, ROOT)
+    M = importlib.import_module("modal_app")
+    assert M.FEATURE["cpu"] >= M.SHORT["cpu"] > M.TINY["cpu"]
