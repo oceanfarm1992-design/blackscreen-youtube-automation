@@ -16,6 +16,23 @@ see `scripts/make_animated_video.py`) with the headphone logo as a faint waterma
 plus its own thumbnail and freshly synthesized audio. Everything runs on
 GitHub's Ubuntu runners; no machine of yours needs to stay on.
 
+## Two versions: GitHub Actions or Modal
+
+This repo keeps the pipeline in two ready-to-use versions. Pick the one that
+suits you:
+
+| Branch | Runs on | What you need |
+|---|---|---|
+| **`main`** (this one) | **GitHub Actions**: free Ubuntu runners, crons in `.github/workflows/` | A GitHub repo and the YouTube secrets (see [Publishing](#publishing)). All audio and animation is made on CPU. |
+| **[`modal-live`](../../tree/modal-live)** | **[Modal](https://modal.com)**: one hourly dispatcher, GPU for long videos | A Modal account. Adds FLUX pictures, an AI music library, Facebook cross-posting, an audio watermark and a Tamil motivation channel. Setup: [MODAL.md on that branch](../../blob/modal-live/MODAL.md). |
+
+- **To use the GitHub version** in your own copy, enable Actions on the
+  Actions tab and add the secrets. GitHub never runs scheduled workflows in a
+  fork until you enable them.
+- **Run only one version for a given channel.** If both run, every video posts
+  twice. In this repo the GitHub workflows are switched off, because these
+  channels run on Modal now.
+
 ## Daily music rotation
 
 The library has **7 musics**. Each day publishes **3 of them** (a sliding window that
