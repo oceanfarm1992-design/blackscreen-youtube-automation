@@ -130,11 +130,21 @@ A separate Modal app ([tamil_app.py](tamil_app.py), app `tamil-motivation`):
 
 - **When:** one Short a day at **13:00 UTC** (18:30 India / Sri Lanka),
   started by `dispatcher` (no cron of its own).
-- **Script:** the next approved script in
-  [tamil_motivation/scripts.json](tamil_motivation/scripts.json). Each one is
-  used once, starting with #1 on 2026-12-01. When they run out, nothing is
-  posted until a new batch is added, so add the next batch of 10 before the
-  bank ends.
+- **Script:** the next script, each used once, starting with #1 on
+  2026-12-01: first the hand-approved ones in
+  [tamil_motivation/scripts.json](tamil_motivation/scripts.json), then the
+  automatically written ones.
+- **Automatic scripts:** when 3 or fewer are left, `refill` has OpenAI
+  **GPT-6.2-sol** write the next 10 (key `OPEN_AI_API` in secret `Facebook`).
+  Each script is written, then corrected by the model, then checked in code
+  (Tamil script only, no digits or English, 4–7 lines, no repeated theme or
+  line, no risky words); the channel sign-off is always added by code. They
+  are saved in the Volume `tamil-scripts` (`auto_scripts.json`, plus a
+  readable `batch_bNN.md`). If writing fails, it tries again the next day; if
+  the bank ever runs out, `daily` writes a batch before posting
+  ([tamil_motivation/writer.py](tamil_motivation/writer.py)). Cost ≈ $0.12 a
+  batch on the OpenAI account (≈ $0.40 a month). Read a batch:
+  `modal volume get tamil-scripts batch_b03.md -`
 - **Voice:** the creator's own voice (IndicF5, MIT) from a 7 s reference kept
   in the private Volume `tamil-voice`; speed 0.8.
 - **Voice check:** every line is checked by Whisper and voiced again if

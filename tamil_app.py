@@ -6,7 +6,10 @@ picture of one of that day's music Shorts with its AI music lowered under the
 voice, posted publicly to YouTube (secret yt-tamil) and as a Facebook Reel.
 
 `daily` is started by blackscreen-youtube's dispatcher at TAMIL_HOUR UTC (no
-cron of its own). Test without posting:
+cron of its own). When REFILL_WHEN_LEFT or fewer scripts are left, `refill`
+has GPT-6.2-sol (tamil_motivation/writer.py) write the next batch of 10; they
+are checked automatically and kept in the Volume `tamil-scripts`
+(auto_scripts.json, plus a readable batch_NN.md). Test without posting:
 
     modal run tamil_app.py --script-id b01-01 --day 2026-12-01 --out test.mp4
 
@@ -22,6 +25,9 @@ import modal
 HERE = os.path.dirname(os.path.abspath(__file__))
 APP_DIR = "/root/app"
 PICTURE_DIR, MUSIC_DIR, VOICE_DIR = "/pictures", "/music", "/voice"
+AUTO_DIR = "/auto"
+AUTO_FILE = f"{AUTO_DIR}/auto_scripts.json"
+REFILL_WHEN_LEFT = 3  # write the next batch when this many scripts (or fewer) are left
 # Calm channels first; the bank keeps one picture per scheduled Short.
 PICTURE_ORDER = ("scripts", "aether", "hearth", "manor", "sanctuary", "horizon", "resonance")
 
@@ -29,7 +35,8 @@ app = modal.App("tamil-motivation")
 voice_volume = modal.Volume.from_name("tamil-voice")
 pictures = modal.Volume.from_name("blackscreen-pictures").read_only()
 music = modal.Volume.from_name("blackscreen-music").read_only()
-HF = [modal.Secret.from_name("huggingface-secret")]
+auto_volume = modal.Volume.from_name("tamil-scripts", create_if_missing=True)
+HF =[modal.Secret.from_name("huggingface-secret")]
 
 
 def _code(img: modal.Image) -> modal.Image:
@@ -57,6 +64,7 @@ render_image = _code(
                  "google-auth>=2.62.0,<3", "google-auth-oauthlib>=1.5.0,<2",
                  "google-api-python-client>=2.201.0,<3", "requests>=2.32,<3"))
 PUBLISH_SECRETS = [modal.Secret.from_name(n) for n in ("yt-client", "yt-tamil", "Facebook")]
+writer_image = _code(modal.Image.debian_slim(python_version="3.11").pip_install("openai>=1.40,<3"))
 
 
 @app.function(image=voice_image, secrets=HF, volumes={VOICE_DIR: voice_volume}, gpu="L4",
@@ -97,9 +105,58 @@ def _make(script: dict, day: date, out: str) -> dict:
             "checks": [dict(t["check"], takes=t["takes"]) for t in takes]}
 
 
+def _read_auto() -> list:
+    try:
+        with open(AUTO_FILE, encoding="utf-8") as fh:
+            text = fh.read()
+    except FileNotFoundError:
+        return []
+    return json.loads(text) if text.strip() else []
+
+
 def _load_scripts() -> list:
+    """Your approved scripts (repo), then the automatically written ones (Volume)."""
     with open(os.path.join(APP_DIR, "tamil_motivation", "scripts.json"), encoding="utf-8") as fh:
-        return json.load(fh)
+        approved = json.load(fh)
+    auto_volume.reload()
+    return approved + _read_auto()
+
+
+@app.function(image=writer_image, secrets=[modal.Secret.from_name("Facebook")],
+              volumes={AUTO_DIR: auto_volume}, cpu=0.25, timeout=1800)
+def refill(day_iso: str, force: bool = False) -> dict:
+    """Write the next batch if REFILL_WHEN_LEFT or fewer scripts are left on
+    `day_iso` (or `force`). Safe to call twice: it re-checks first."""
+    import publish as P
+    import writer as W
+    from openai import OpenAI
+    scripts = _load_scripts()
+    left = P.scripts_left(scripts, date.fromisoformat(day_iso))
+    if left > REFILL_WHEN_LEFT and not force:
+        return {"status": "not needed", "left": left}
+    client = OpenAI(api_key=os.environ[W.OPENAI_KEY_ENV].strip())
+    usage = {"input": 0, "output": 0}
+
+    def ask(messages: list) -> str:
+        r = client.chat.completions.create(model=W.WRITER_MODEL, messages=messages)
+        usage["input"] += r.usage.prompt_tokens
+        usage["output"] += r.usage.completion_tokens
+        return r.choices[0].message.content or ""
+
+    entries = W.write_batch(ask, scripts, approved=f"auto-{day_iso}")
+    if entries:
+        merged = _read_auto() + entries
+        tmp = AUTO_FILE + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(merged, fh, ensure_ascii=False, indent=1)
+        os.replace(tmp, AUTO_FILE)  # never leaves a half-written file
+        batch = entries[0]["id"].split("-")[0]
+        with open(f"{AUTO_DIR}/batch_{batch}.md", "w", encoding="utf-8") as fh:
+            fh.write(W.to_markdown(entries, f"உங்கள் இலக்கை நோக்கி: {batch} (written by {W.WRITER_MODEL})",
+                                   f"Written and checked automatically on {day_iso}."))
+        auto_volume.commit()
+    return {"status": "written", "added": [e["id"] for e in entries], "left_before": left,
+            "usage": usage}
 
 
 @app.function(image=render_image, volumes={PICTURE_DIR: pictures, MUSIC_DIR: music},
@@ -112,11 +169,20 @@ def make_short(script: dict, day_iso: str) -> dict:
         return {"video": fh.read(), **report}
 
 
+def _refill(day_iso: str, log) -> None:
+    """Ask `refill` for the next batch; a failure is logged and retried tomorrow."""
+    try:
+        log(f"refill: {refill.remote(day_iso)}")
+    except Exception as e:  # never let script writing break the day's post
+        log(f"refill failed ({type(e).__name__}: {e}); will try again tomorrow")
+
+
 @app.function(image=render_image, secrets=PUBLISH_SECRETS,
-              volumes={PICTURE_DIR: pictures, MUSIC_DIR: music},
-              cpu=4.0, memory=8192, timeout=1800)
+              volumes={PICTURE_DIR: pictures, MUSIC_DIR: music, AUTO_DIR: auto_volume},
+              cpu=4.0, memory=8192, timeout=3600)
 def daily(day_iso: str) -> dict:
-    """The day's Short: make it, post it to YouTube, then as a Facebook Reel."""
+    """The day's Short: make it, post it to YouTube, then as a Facebook Reel.
+    Then top up the script bank when it is running low."""
     import logging
 
     import publish as P
@@ -125,8 +191,12 @@ def daily(day_iso: str) -> dict:
     day = date.fromisoformat(day_iso)
     scripts = _load_scripts()
     script = P.script_for(scripts, day)
+    if not script:  # ran out (e.g. earlier refills failed): write now, then post
+        _refill(day_iso, log)
+        scripts = _load_scripts()
+        script = P.script_for(scripts, day)
     if not script:
-        log(f"{day}: no approved script left -- nothing posted (add a new batch)")
+        log(f"{day}: no script left and none could be written -- nothing posted")
         return {"day": day_iso, "status": "no script"}
     out = f"/tmp/{script['id']}.mp4"
     report = _make(script, day, out)
@@ -136,6 +206,8 @@ def daily(day_iso: str) -> dict:
     left = P.scripts_left(scripts, day)
     log(f"{day}: {script['id']} -> https://youtu.be/{video_id} | facebook {fb} | "
         f"{left} script(s) left")
+    if left <= REFILL_WHEN_LEFT:
+        _refill(day_iso, log)
     return {"day": day_iso, "script": script["id"], "youtube": video_id, "facebook": fb,
             "scripts_left": left, **report}
 
