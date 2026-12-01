@@ -25,8 +25,10 @@ def test_one_script_a_day_from_the_start_and_never_a_repeat():
     assert P.script_for(s, P.TAMIL_START - timedelta(days=1)) is None
     assert P.script_for(s, P.TAMIL_START)["id"] == "b01-01"
     assert P.script_for(s, P.TAMIL_START + timedelta(days=9))["id"] == "b01-10"
-    assert P.script_for(s, P.TAMIL_START + timedelta(days=10)) is None
-    assert P.scripts_left(s, P.TAMIL_START) == 9
+    n = len(s)
+    assert P.script_for(s, P.TAMIL_START + timedelta(days=n - 1))["id"] == s[-1]["id"]
+    assert P.script_for(s, P.TAMIL_START + timedelta(days=n)) is None
+    assert P.scripts_left(s, P.TAMIL_START) == n - 1
 
 
 def test_metadata_fits_youtube_and_carries_the_ai_disclosure():
@@ -114,7 +116,8 @@ def test_music_is_levelled_audibly_under_the_voice():
 def test_approved_scripts_end_with_the_channel_sign_off():
     with open(os.path.join(REPO, "tamil_motivation", "scripts.json"), encoding="utf-8") as fh:
         scripts = json.load(fh)
-    assert len(scripts) == 10 and len({s["id"] for s in scripts}) == 10
+    assert len(scripts) >= 10 and len({s["id"] for s in scripts}) == len(scripts)
+    assert len({s["lines"][0] for s in scripts}) == len(scripts)  # no script repeated
     for s in scripts:
         assert s["lines"][-1] == "உங்கள் இலக்கை நோக்கி, தொடர்ந்து செல்லுங்கள்!"
         assert all(not any(ch.isdigit() for ch in line) for line in s["lines"])
