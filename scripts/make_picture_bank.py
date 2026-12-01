@@ -130,14 +130,14 @@ def _needs_remake(png, detector, log):
     return bool(problems)
 
 
-def _todo(bank, start, days, detector, log):
-    """Uploads with no picture yet, plus existing pictures that fail the
-    text/people checks (deleted here so they are made again)."""
+def _todo(bank, start, days, detector, log, recheck=True):
+    """Uploads with no picture yet, plus (with `recheck`) existing pictures that
+    fail the text/people checks (deleted here so they are made again)."""
     jobs = []
     for j in PB.upcoming(load_channels(), start, days):
         base = PB.stem(bank, j["slug"], j["day"], j["fmt"], j.get("part", 1))
         if os.path.isfile(base + ".png"):
-            if not _needs_remake(base + ".png", detector, log):
+            if not recheck or not _needs_remake(base + ".png", detector, log):
                 continue
             for ext in (".png", "_depth.png", ".json"):
                 if os.path.exists(base + ext):
@@ -146,16 +146,22 @@ def _todo(bank, start, days, detector, log):
     return jobs
 
 
-def run(bank, start, days, commit=lambda: None, log=print):
-    """Make every missing (or failing) picture for uploads in [start, start+days)."""
+def run(bank, start, days, commit=lambda: None, log=print, max_seconds=None, recheck=True):
+    """Make every missing (or failing) picture for uploads in [start, start+days),
+    nearest day first. With `max_seconds`, stop cleanly (between pictures) once
+    that much time has been used -- how the month-end top-up keeps to its budget.
+    `recheck=False` skips re-checking pictures already in the bank (top-ups)."""
     import torch
     from diffusers import FluxPipeline
     from transformers import pipeline as hf_pipeline
 
     t0 = time.time()
     detector = hf_pipeline("object-detection", model=PB.PERSON_MODEL, device=0)
-    jobs = _todo(bank, start, days, detector, log)
+    jobs = _todo(bank, start, days, detector, log, recheck)
     log(f"{len(jobs)} picture(s) to make for {start} .. +{days} days")
+    if max_seconds is not None and time.time() - t0 > max_seconds:
+        log(f"time budget ({max_seconds:.0f}s) used before any picture: stopping")
+        jobs = []
     if not jobs:
         commit()
         return {"made": 0, "flagged": 0, "seconds": time.time() - t0}
@@ -165,6 +171,9 @@ def run(bank, start, days, commit=lambda: None, log=print):
     prints = {}
     made = flagged = 0
     for n, job in enumerate(jobs, 1):
+        if max_seconds is not None and time.time() - t0 > max_seconds:
+            log(f"time budget ({max_seconds:.0f}s) used: stopping, {len(jobs) - n + 1} left for later")
+            break
         others = prints.setdefault(job["slug"], existing_fingerprints(bank, job["slug"]))
         scene = imagee_client.TOPIC_SCENES.get(job["topic"], imagee_client.TOPIC_SCENES["neutral"])
         prompt = PB.prompt_for(job["theme"], scene,

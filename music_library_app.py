@@ -16,7 +16,9 @@ month, spend whatever free credit is left::
     modal run music_library_app.py --budget 1 --measure-only  # one test batch
     modal run music_library_app.py --status                 # count tracks
 
-Never deploy this app: it has no schedule and only runs on demand.
+The app is deployed WITHOUT any schedule, only so the month-end budget
+planner (modal_app.budget_planner) can call ``top_up`` from the cloud with the
+month's spare credit. Deploying it costs nothing; it only runs when called.
 """
 from __future__ import annotations
 
@@ -209,51 +211,79 @@ def _chunks(jobs, size):
     return [jobs[i:i + size] for i in range(0, len(jobs), size)]
 
 
+def tracks_that_fit(budget: float, spent: float, per_track: float) -> int:
+    """How many more tracks (whole containers of BATCH*BATCHES_PER_CONTAINER)
+    fit in what is left of `budget`, with the SAFETY margin."""
+    left = (budget - spent) * SAFETY
+    size = BATCH * BATCHES_PER_CONTAINER
+    per_container = size * per_track + CONTAINER_OVERHEAD_S * RATE_PER_SECOND
+    return max(int(math.floor(left / per_container)), 0) * size
+
+
+def spend(budget: float, seconds: int = ML.TRACK_SECONDS, measure_only: bool = False) -> dict:
+    """Measure one batch, then make as many tracks as fit in `budget`."""
+    if budget <= 0:
+        raise ValueError("budget must be positive")
+    have = _existing()
+    jobs, n_themes = plan_jobs(BATCH, seconds, have)
+    first = make_tracks.remote(jobs)
+    spent, made, failed = _cost(first), len(first["done"]), len(first["failed"])
+    log.info("measure: %d/%d tracks in %.0fs -> $%.4f", made, len(jobs), first["seconds"], spent)
+    for path, why in first["failed"]:
+        log.warning("  failed %s: %s", path, why)
+    if not made:
+        log.warning("the test batch made no usable track -- not spending more")
+        return {"made": 0, "rejected": failed, "spent_usd": round(spent, 4)}
+    per_track = (first["seconds"] / made) * RATE_PER_SECOND
+    log.info("~$%.4f per %ds track on %s", per_track, seconds, GPU)
+    n = 0 if measure_only else tracks_that_fit(budget, spent, per_track)
+    if n > 0:
+        for path in first["done"]:
+            have[path.rsplit("/", 1)[0]] += 1
+        jobs, _ = plan_jobs(n, seconds, have)
+        log.info("making %d more tracks (~%.1f per theme over %d themes)", n, n / n_themes, n_themes)
+        size = BATCH * BATCHES_PER_CONTAINER
+        for result in make_tracks.map(_chunks(jobs, size), return_exceptions=True):
+            if isinstance(result, Exception):
+                log.warning("container failed: %s", result)
+                continue
+            spent += _cost(result)
+            made += len(result["done"])
+            failed += len(result["failed"])
+    log.info("done: %d tracks made, %d rejected, est. spend $%.2f of $%.2f",
+             made, failed, spent, budget)
+    return {"made": made, "rejected": failed, "spent_usd": round(spent, 4)}
+
+
+# The month-end budget planner (modal_app.budget_planner) calls this, so the
+# library grows from spare credit with every PC switched off. CPU only: it
+# plans the tracks and hands the rendering to make_tracks.
+planner_image = (
+    modal.Image.debian_slim(python_version="3.11")
+    .pip_install("numpy>=1.26,<3", "soundfile>=0.14.0,<1")
+)
+for _dir in ML.CHANNEL_DIRS:
+    planner_image = planner_image.add_local_dir(
+        str(HERE / _dir), f"/root/{_dir}",
+        ignore=lambda p: p.suffix not in ("", ".py") or "__pycache__" in p.parts)
+
+
+@app.function(image=planner_image, volumes={MUSIC_DIR: volume}, timeout=3 * 60 * 60,
+              cpu=0.25, memory=1024)
+def top_up(budget: float) -> dict:
+    """Add as many library tracks as fit in `budget` US dollars."""
+    return spend(budget)
+
+
 @app.local_entrypoint()
 def main(budget: float = 20.0, seconds: int = ML.TRACK_SECONDS, measure_only: bool = False,
          status: bool = False) -> None:
-    have = _existing()
     if status:
+        have = _existing()
         log.info("library: %d tracks over %d themes", sum(have.values()), len(have))
         for k in sorted(have):
             log.info("  %-40s %d", k, have[k])
         return
     if budget <= 0:
         raise SystemExit("--budget must be positive")
-
-    jobs, n_themes = plan_jobs(BATCH, seconds, have)
-    first = make_tracks.remote(jobs)
-    spent = _cost(first)
-    made = len(first["done"])
-    log.info("measure: %d/%d tracks in %.0fs -> $%.4f", made, len(jobs), first["seconds"], spent)
-    for path, why in first["failed"]:
-        log.warning("  failed %s: %s", path, why)
-    if not made:
-        raise SystemExit("the test batch made no usable track -- not spending more")
-    per_track = (first["seconds"] / made) * RATE_PER_SECOND
-    log.info("~$%.4f per %ds track on %s", per_track, seconds, GPU)
-    if measure_only:
-        return
-
-    for path in first["done"]:
-        have[path.rsplit("/", 1)[0]] += 1
-    left = (budget - spent) * SAFETY
-    size = BATCH * BATCHES_PER_CONTAINER
-    per_container = size * per_track + CONTAINER_OVERHEAD_S * RATE_PER_SECOND
-    n = int(math.floor(left / per_container)) * size
-    if n <= 0:
-        log.info("budget used up by the test batch")
-        return
-    jobs, _ = plan_jobs(n, seconds, have)
-    log.info("making %d more tracks (~%.1f per theme over %d themes), est. $%.2f",
-             n, n / n_themes, n_themes, n / size * per_container)
-    failed = 0
-    for result in make_tracks.map(_chunks(jobs, size), return_exceptions=True):
-        if isinstance(result, Exception):
-            log.warning("container failed: %s", result)
-            continue
-        spent += _cost(result)
-        made += len(result["done"])
-        failed += len(result["failed"])
-    log.info("done: %d tracks made, %d rejected, est. spend $%.2f of $%.2f",
-             made, failed, spent, budget)
+    spend(budget, seconds, measure_only)

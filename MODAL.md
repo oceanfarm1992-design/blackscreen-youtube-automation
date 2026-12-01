@@ -102,6 +102,28 @@ aether 5/17, hearth 7/19, horizon 9/21, manor 10/22, resonance 11/23.
     secrets can't be read back, so **keep a copy somewhere safe**; without the
     key, old watermarks can't be verified.
 
+## Month-end budget planner (spare credit only)
+
+`budget_planner` ([scripts/budget_planner.py](scripts/budget_planner.py))
+runs by itself in the cloud, so no PC needs to be on:
+
+- **When:** the second-last day of each month, 06:00 UTC, started by
+  `dispatcher` (no cron of its own).
+- **How much:** it reads the workspace's real bill (all apps, including
+  ai-news and world-videos), then spends only the **spare** credit:
+  `credit left − (days left × typical day × 1.5) − $2 safety margin`.
+  The typical day is the median of the last 7 days, so one-off jobs don't
+  inflate it. Under $1 spare, nothing is made.
+- **What:** up to half on **pictures** for uploads up to 75 days ahead
+  (next month's batch then has less to make), then **music** for the library
+  with whatever pictures didn't use (`blackscreen-music` app, `top_up`).
+- **Never over budget:** each job stops itself between pictures/tracks once
+  its share (with a 15% safety margin) is used.
+
+```powershell
+modal run modal_app.py::budget_planner --dry-run   # show the plan, spend nothing
+```
+
 ## Tamil motivation channel: உங்கள் இலக்கை நோக்கி
 
 A separate Modal app ([tamil_app.py](tamil_app.py), app `tamil-motivation`):
@@ -207,7 +229,7 @@ modal run music_library_app.py --budget 10                       # add music (sp
 | Monthly FLUX picture batch (~390 pictures: 4 per Short montage, 1 per long; L40S) | ≈ $3.50 |
 | Dispatcher, music, storage (~105 GB) | ≈ $0 |
 | **One-time, November 2026** (music library + tests) | ≈ $19–20 |
-| **Music top-ups** | only from credit left over near month-end |
+| **Music + picture top-ups** | automatic, only from spare credit (month-end budget planner) |
 
 Modal's $30 monthly free credit (shared with ai-news and world-videos) covers
 this, so the target is $0 out of pocket. Before adding anything that runs on

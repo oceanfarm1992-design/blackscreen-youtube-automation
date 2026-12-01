@@ -11,6 +11,9 @@ what is due and starts it:
   * a channel's Short (every 2 days) -> ``<channel>_short`` (2 CPU)
   * on the PICTURE_DAY of each month -> ``make_picture_bank`` (L40S): every
     picture for the next PICTURE_DAYS_AHEAD days, FLUX.1 [schnell], one batch.
+  * on the second-last day of each month -> ``budget_planner``: spends only the
+    month's spare free credit on pictures further ahead + new library music
+    (scripts/budget_planner.py), all in the cloud.
 Nothing is started on a day with nothing due.
 
 What the images add on top of CI:
@@ -89,6 +92,14 @@ CPU_LONG_RESOURCES = {"cpu": 8.0, "memory": 16384}  # render_only CPU comparison
 SHORT_RESOURCES = {"cpu": 4.0, "memory": 8192}  # full 1080x1920, 30 fps, HQ x264
 SHORT_TIMEOUT_MIN = 30
 PICTURE_RESOURCES = {"gpu": "L40S", "cpu": 4.0, "memory": 32768}
+# Modal list prices (2026-11) per second of the picture container: L40S + 4
+# cores + 32 GiB (~$2.40/h), plus start-up time the timer inside doesn't see.
+PICTURE_RATE_PER_S = 0.000542 + 4 * 0.0000131 + 32 * 0.00000222
+PICTURE_STARTUP_S = 90
+PICTURE_SAFETY = 0.85
+# Month-end top-up: pictures for uploads up to this many days ahead.
+PICTURE_TOPUP_DAYS_AHEAD = 75
+MUSIC_APP, MUSIC_TOPUP_FUNCTION = "blackscreen-music", "top_up"
 
 
 @dataclass(frozen=True)
@@ -299,19 +310,87 @@ def _calendar():
 @app.function(image=picture_image, secrets=[modal.Secret.from_name(HF_SECRET)] if HF_SECRET else [],
               volumes={PICTURE_DIR: picture_volume, MODEL_CACHE_DIR: cache_volume},
               timeout=3 * 60 * 60, **PICTURE_RESOURCES)
-def make_picture_bank(days_ahead: int = PICTURE_DAYS_AHEAD, start: str = "") -> dict:
+def make_picture_bank(days_ahead: int = PICTURE_DAYS_AHEAD, start: str = "",
+                      budget_usd: float = 0.0) -> dict:
     """Every missing picture for uploads in the next `days_ahead` days (FLUX.1
     [schnell] + depth maps), models loaded once. Started monthly by the
-    dispatcher; run by hand with `modal run modal_app.py::make_picture_bank`."""
+    dispatcher; run by hand with `modal run modal_app.py::make_picture_bank`.
+    With `budget_usd`, it stops cleanly once about that much is spent."""
     if not os.environ.get("HF_TOKEN"):
         raise SystemExit(f"no HF_TOKEN: create Modal secret {HF_SECRETS[0]!r} (or "
                          f"{HF_SECRETS[1]!r}) holding HF_TOKEN -- see MODAL.md")
     sys.path.insert(0, f"{APP_DIR}/scripts")
     import make_picture_bank as MPB
     first = date.fromisoformat(start) if start else datetime.now(timezone.utc).date()
-    result = MPB.run(PICTURE_DIR, first, days_ahead, commit=picture_volume.commit, log=log.info)
+    max_seconds = picture_seconds_for(budget_usd) if budget_usd > 0 else None
+    # Top-ups (with a budget) only fill gaps; the monthly batch also re-checks
+    # existing pictures for text/people.
+    result = MPB.run(PICTURE_DIR, first, days_ahead, commit=picture_volume.commit, log=log.info,
+                     max_seconds=max_seconds, recheck=budget_usd <= 0)
     cache_volume.commit()
-    return result
+    return {**result, "cost_usd": round(picture_cost(result["seconds"]), 4)}
+
+
+def picture_seconds_for(budget_usd: float) -> float:
+    """Working seconds of the picture container that fit in `budget_usd`."""
+    return max(budget_usd * PICTURE_SAFETY / PICTURE_RATE_PER_S - PICTURE_STARTUP_S, 0.0)
+
+
+def picture_cost(seconds: float) -> float:
+    return (seconds + PICTURE_STARTUP_S) * PICTURE_RATE_PER_S
+
+
+def _billing_now() -> tuple[float, list[float]]:
+    """(free credit used this month, cost of each of the last 7 full days)."""
+    from datetime import timedelta
+    ws = modal.Workspace.from_context()
+    summary = ws.billing.summary()
+    credit_used = -float(summary.adjustments.get("Credits", 0))
+    today = datetime.now(timezone.utc).date()
+    items = ws.billing.report(start=datetime.combine(today - timedelta(days=7), datetime.min.time()),
+                              end=datetime.combine(today, datetime.min.time()), resolution="d")
+    per_day: dict[str, float] = {}
+    for it in items:
+        key = str(_field(it, "interval_start"))[:10]
+        per_day[key] = per_day.get(key, 0.0) + float(_field(it, "cost"))
+    return credit_used, list(per_day.values())
+
+
+def _field(item, name):
+    return item[name] if isinstance(item, dict) else getattr(item, name)
+
+
+@app.function(image=image, timeout=4 * 60 * 60, cpu=0.25, memory=1024)
+def budget_planner(dry_run: bool = False) -> dict:
+    """Month-end top-up with the month's SPARE free credit only (see
+    scripts/budget_planner.py): pictures further ahead first, then music."""
+    sys.path.insert(0, f"{APP_DIR}/scripts")
+    import budget_planner as BP
+    credit_used, daily = _billing_now()
+    p = BP.plan(credit_used, daily, datetime.now(timezone.utc))
+    report = {"credit_used": round(credit_used, 2), "daily_costs": [round(d, 2) for d in daily],
+              **{k: round(v, 2) if isinstance(v, float) else v for k, v in vars(p).items()}}
+    log.info("budget plan: %s", json.dumps(report))
+    if dry_run or p.spare < BP.MIN_SPEND:
+        return report
+    picture_spent = 0.0
+    if HF_SECRET and p.pictures > 0:
+        try:
+            res = make_picture_bank.remote(PICTURE_TOPUP_DAYS_AHEAD, "", p.pictures)
+            picture_spent = res["cost_usd"]
+            report["pictures_made"] = res["made"]
+        except Exception as e:  # noqa: BLE001 -- music still gets its turn
+            log.warning("picture top-up failed: %s", e)
+    report["picture_cost"] = round(picture_spent, 2)
+    music = BP.music_budget(p, picture_spent)
+    if music >= BP.MIN_SPEND:
+        try:
+            res = modal.Function.from_name(MUSIC_APP, MUSIC_TOPUP_FUNCTION).remote(music)
+            report["music"] = res
+        except Exception as e:  # noqa: BLE001
+            log.warning("music top-up failed: %s", e)
+    log.info("budget top-up done: %s", json.dumps(report, default=str))
+    return report
 
 
 if HAS_FACEBOOK:
@@ -351,6 +430,10 @@ def dispatcher() -> None:
         make_picture_bank.spawn()
     if hour == TAMIL_HOUR:
         _start_tamil(today)
+    import budget_planner as BP  # scripts/ is on the path after _calendar()
+    if hour == BP.PLANNER_HOUR and BP.is_planner_day(today):
+        log.info("month-end budget planner")
+        budget_planner.spawn()
 
 
 def _start_tamil(today) -> None:
