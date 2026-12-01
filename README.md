@@ -2,6 +2,22 @@
 
 *Calm. Sleep. Restore.*
 
+## Two versions: GitHub Actions or Modal
+
+This repo keeps the pipeline in two ready-to-use versions. Pick the one that
+suits you:
+
+| Branch | Runs on | What you need |
+|---|---|---|
+| **[`main`](../../tree/main)** | **GitHub Actions**: free Ubuntu runners, crons in `.github/workflows/` | A GitHub repo and the YouTube secrets. All audio and animation is made on CPU. |
+| **`modal-live`** (this one) | **[Modal](https://modal.com)**: one hourly dispatcher, GPU for long videos | A Modal account. Adds FLUX pictures, an AI music library, Facebook cross-posting, an audio watermark and a Tamil motivation channel. Setup and commands: [MODAL.md](MODAL.md). |
+
+- **On this branch the GitHub schedules are commented out**: everything is
+  started by Modal's `dispatcher`. The rest of this README describes the
+  original GitHub design; [MODAL.md](MODAL.md) has the current schedule.
+- **Run only one version for a given channel.** If both run, every video posts
+  twice.
+
 An autonomous pipeline that produces **12 videos per day** for the "Meditated Sleeping"
 YouTube channel and publishes them — **6 long-forms + 6 Shorts**. Videos are produced
 **one per run**, every 2h alternating long/short, so runs never overlap. Long-forms upload
