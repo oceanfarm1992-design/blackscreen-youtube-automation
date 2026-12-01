@@ -32,9 +32,11 @@ name: daily-produce
 #     If absent, Shorts fall back to the main project (watch the combined quota).
 
 on:
-  schedule:
-    - cron: "0 0 * * *"     # slot 0   00:00 UTC  long -- feature days only (every 4 days)
-    - cron: "0 12 * * *"    # slot 1   12:00 UTC  short
+  # Scheduling moved to Modal (modal_app.py -> <channel>_slot0 / _slot1).
+  # Disabled during cutover; un-comment to roll back off Modal. See MODAL.md.
+  # schedule:
+  #   - cron: "0 0 * * *"     # slot 0   00:00 UTC  long -- feature days only (every 4 days)
+  #   - cron: "0 12 * * *"    # slot 1   12:00 UTC  short
   workflow_dispatch:
     inputs:
       hours:

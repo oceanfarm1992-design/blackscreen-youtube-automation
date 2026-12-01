@@ -13,7 +13,13 @@ soundfile>=0.14.0,<1
 # Procedural video frames + thumbnails
 Pillow>=13.0.0,<14
 
+# Animating the imagee picture (scripts/image_animation.py: one remap per frame)
+opencv-python-headless>=4.10,<5
+
 # YouTube Data API v3 upload
 google-auth>=2.62.0,<3
 google-auth-oauthlib>=1.5.0,<2
 google-api-python-client>=2.201.0,<3
+
+# Facebook Page cross-posting (scripts/facebook_upload.py)
+requests>=2.32,<3

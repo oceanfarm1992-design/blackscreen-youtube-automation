@@ -36,14 +36,16 @@ MOODS = ("soft and intimate", "warm and unhurried", "gentle, with space between 
          "airy and calm", "quiet and reflective")
 
 
-def build_request(caption, seconds, seed, variant=None, key_root=None):
+def build_request(caption, seconds, seed, variant=None, key_root=None, synth_model=SYNTH_MODEL):
+    """synth_model: the DiT GGUF -- the CPU path uses Q4_K_M; the GPU music
+    library (music_library_app.py) can afford the higher-quality Q8_0."""
     v = int(variant) if variant is not None else int(seed)
     # A wellness theme's music is kept in the key of its tone; consecutive
     # uploads then alternate major and minor instead of stepping the key.
     key = (f"{key_root} {'major' if v % 2 == 0 else 'minor'}" if key_root
            else KEYS[(v * 5) % len(KEYS)])
     return {
-        "synth_model": SYNTH_MODEL,
+        "synth_model": synth_model,
         "caption": f"{caption}, {MOODS[(int(seed) // 7) % len(MOODS)]}, instrumental",
         "lyrics": "[Instrumental]",
         "bpm": 58 + int(seed) % 23,                  # 58-80 bpm

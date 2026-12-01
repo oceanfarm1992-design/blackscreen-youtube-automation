@@ -137,19 +137,32 @@ def ai_music_line(layers=""):
     return base + ", arranged and mastered by our own Python pipeline — unique to this upload."
 
 
-def footer(T, ai_music=None):
+def ai_visuals_line(model="SDXS"):
+    """The disclosure for an upload whose picture came from `model`."""
+    return ("\U0001F5BC️ The scene in this video was created with "
+            f"{model}, an open-source AI image model, then brought to life by our own "
+            "Python animation code — unique to this upload.")
+
+
+AI_VISUALS_LINE = ai_visuals_line()
+
+
+def footer(T, ai_music=None, ai_visuals=False):
     """The channel footer. For an ACE-Step upload (ai_music = the layers our
     code added, possibly ""), its music line is replaced by an honest
-    disclosure -- the claim must stay true for every single upload."""
+    disclosure -- the claim must stay true for every single upload. An upload
+    with an imagee picture (ai_visuals) also says so."""
     text = T.DESCRIPTION_FOOTER.format(brand=T.BRAND_NAME, tagline=T.BRAND_TAGLINE)
-    if ai_music is None or ai_music is False:
+    if ai_music is not None and ai_music is not False:
+        line = ai_music_line("" if ai_music is True else ai_music)
+        out, n = re.subn(r"\U0001F3B5[^\n]*(\n(?!\n)[^\n]*)*", lambda m: line, text, count=1)
+        text = out if n else text + "\n" + line
+    if not ai_visuals:
         return text
-    line = ai_music_line("" if ai_music is True else ai_music)
-    out, n = re.subn(r"\U0001F3B5[^\n]*(\n(?!\n)[^\n]*)*", lambda m: line, text, count=1)
-    return out if n else text + "\n" + line
+    return text + "\n" + ai_visuals_line(ai_visuals if isinstance(ai_visuals, str) else "SDXS")
 
 
-def build_metadata(T, theme, fmt, volume=None, hours=None, ai_music=None):
+def build_metadata(T, theme, fmt, volume=None, hours=None, ai_music=None, ai_visuals=False):
     title = theme["short_title"] if fmt == "short" else theme["long_title"]
     if fmt == "long" and hours:
         title = title.replace("14 Minute", f"{hours} Hours")
@@ -175,7 +188,7 @@ def build_metadata(T, theme, fmt, volume=None, hours=None, ai_music=None):
         f"\U0001F3A7 How to use: play at a low, comfortable volume to {T.HOW_TO}.\n\n"
         f"Perfect for {T.PERFECT_FOR}.\n\n"
         f"{hashtags}"
-        + footer(T, ai_music)
+        + footer(T, ai_music, ai_visuals)
     )
     return {
         "theme": theme["key"],
@@ -200,13 +213,15 @@ def metadata_main(T):
                    help="the music was made with ACE-Step: disclose it in the description")
     p.add_argument("--ai-layers", default="",
                    help="what our own code added to the AI music, for the disclosure")
+    p.add_argument("--ai-visuals", nargs="?", const="SDXS", default=None, metavar="MODEL",
+                   help="the picture is AI-made (by MODEL, default SDXS): disclose it")
     p.add_argument("--out", default="metadata.json")
     args = p.parse_args()
 
     ai = args.ai_layers if args.ai_music else None
     meta = build_metadata(T, T.resolve_theme(args.theme), args.format, args.volume, args.hours,
-                          ai_music=ai)
-    meta["containsSyntheticMedia"] = bool(args.ai_music)
+                          ai_music=ai, ai_visuals=args.ai_visuals)
+    meta["containsSyntheticMedia"] = bool(args.ai_music or args.ai_visuals)
     with open(args.out, "w", encoding="utf-8") as f:
         json.dump(meta, f, ensure_ascii=False, indent=2)
     print(f"Wrote {args.out}")
@@ -261,8 +276,59 @@ def _volume_base(T):
     return max(0, (days * T.DAILY_COUNT + T.DAILY_COUNT - 1) // len(T.THEMES) + 1)
 
 
+# Weekly cadence (all channels, from WEEKLY_START): ONE feature a week, on a
+# channel's own weekday (WEEKLY_OFFSETS, so each day of the week carries one
+# channel's long video), and a Short every 2 days after it (days 2, 4, 6) --
+# never on the long video's day. Theme order and Vol. numbers carry straight
+# on from the earlier cadence, so no title repeats.
+WEEKLY_START = date(2026, 12, 1)
+WEEK = 7
+SHORT_WEEK_DAYS = (2, 4, 6)
+WEEKLY_OFFSETS = {"scripts": 0, "sanctuary": 1, "aether": 2, "hearth": 3, "horizon": 4,
+                  "manor": 5, "resonance": 6}
+
+
+# Channels not phone-verified yet: YouTube's API refuses their custom
+# thumbnails (403). Their long videos OPEN with the thumbnail instead (a 3 s
+# intro fading into the animation -- make_animated_video --intro-image) and the
+# doomed thumbnails.set call is skipped. YouTube still picks the frame it shows
+# for unverified channels; remove a channel here once it is verified.
+UNVERIFIED_CHANNELS = {"sanctuary", "horizon", "manor", "resonance"}
+INTRO_SECONDS = 3
+
+
+def is_verified(ch):
+    """Can this channel set custom thumbnails (phone-verified)?"""
+    return getattr(ch.T, "PHONE_VERIFIED", ch.slug not in UNVERIFIED_CHANNELS)
+
+
+def _weekly(d):
+    return d >= WEEKLY_START
+
+
+def _week_offset(T):
+    slug = os.path.basename(os.path.dirname(os.path.abspath(T.__file__)))
+    return getattr(T, "LONG_WEEKDAY_OFFSET", WEEKLY_OFFSETS.get(slug, 0)) % WEEK
+
+
+def _week_pos(T, d):
+    """Days since this channel's last weekly long video (0 = a long-video day)."""
+    return ((d - WEEKLY_START).days - _week_offset(T)) % WEEK
+
+
+def _old_feature_number(T, d):
+    return (_rules_day(d) - _offset(T)) // _every(T)
+
+
 def is_feature_day(T, d):
+    if _weekly(d):
+        return _week_pos(T, d) == 0
     return (_rules_day(d) - _offset(T)) % _every(T) == 0
+
+
+def is_short_day(T, d):
+    """Shorts: every day before WEEKLY_START, then days 2/4/6 after the long."""
+    return not _weekly(d) or _week_pos(T, d) in SHORT_WEEK_DAYS
 
 
 def next_feature_day(T, d):
@@ -271,9 +337,29 @@ def next_feature_day(T, d):
     return d
 
 
+def next_short_day(T, d):
+    while not is_short_day(T, d):
+        d += timedelta(days=1)
+    return d
+
+
 def feature_number(T, d):
     """0-based index of the feature due on (or most recently before) day d."""
-    return (_rules_day(d) - _offset(T)) // _every(T)
+    if not _weekly(d):
+        return _old_feature_number(T, d)
+    issued = _old_feature_number(T, WEEKLY_START - timedelta(days=1)) + 1
+    return issued + ((d - WEEKLY_START).days - _week_offset(T)) // WEEK
+
+
+def short_number(T, d):
+    """0-based index of the Short due on (or most recently before) day d."""
+    if not _weekly(d):
+        return _rules_day(d)
+    issued = _rules_day(WEEKLY_START)  # one Short a day until then
+    days = (d - WEEKLY_START).days
+    in_window = sum(1 for x in range(days + 1)
+                    if (x - _week_offset(T)) % WEEK in SHORT_WEEK_DAYS)
+    return issued + in_window - 1
 
 
 def short_at(T, n):
@@ -289,11 +375,18 @@ def feature_at(T, k):
 
 
 def short_for(T, d):
-    return short_at(T, _rules_day(d))
+    return short_at(T, short_number(T, d))
 
 
 def feature_for(T, d):
     return feature_at(T, feature_number(T, d))
+
+
+def nothing_due(T, d, slot):
+    """Why scheduled slot 0/1 produces nothing on day d (for the run log)."""
+    if slot == 0:
+        return (f"No feature on {d}: next one {next_feature_day(T, d)}. Nothing to produce.")
+    return f"No Short on {d}: next one {next_short_day(T, d)}. Nothing to produce."
 
 
 def scheduled_slot(T, d, slot):
@@ -311,6 +404,8 @@ def scheduled_slot(T, d, slot):
             return None
         theme, vol = feature_for(T, d)
         return theme, "long", vol
+    if not is_short_day(T, d):
+        return None
     theme, vol = short_for(T, d)
     return theme, "short", vol
 
@@ -403,9 +498,10 @@ def acestep_wanted(T, theme, fmt, env=None):
     return bool(binary and os.path.exists(binary) and models and os.path.isdir(models))
 
 
-def render_ai_music(T, theme, seconds, seed, variant, stem, audio):
+def render_ai_music(T, theme, seconds, seed, variant, stem, audio, library_track=None):
     """ACE-Step music blended with layers our own code makes: the theme's
     pitch-free nature bed and, for wellness themes, the exact tones/beats.
+    library_track: use that ready-made library track instead of rendering.
     Returns a description of our layers ("" if none) or None on failure."""
     gta = os.path.join(SCRIPTS, "generate_theme_audio.py")
     extra, layers = [], []
@@ -433,13 +529,109 @@ def render_ai_music(T, theme, seconds, seed, variant, stem, audio):
         except subprocess.CalledProcessError:
             print("  ! tone layer failed; skipping AI music for this wellness upload")
             return None
+    if library_track:  # a ready-made library track: no live ACE-Step render
+        cmd = [sys.executable, os.path.join(SCRIPTS, "library_audio.py"), "--mode", "short",
+               "--tracks", library_track, "--seconds", str(seconds), "--seed", str(seed),
+               "--out", audio] + extra
+    else:
+        cmd = [sys.executable, os.path.join(SCRIPTS, "acestep_audio.py"),
+               "--caption", acestep_caption(T, theme), "--seconds", str(seconds),
+               "--seed", str(seed), "--out", audio] + variant + extra
     try:
-        run([sys.executable, os.path.join(SCRIPTS, "acestep_audio.py"),
-             "--caption", acestep_caption(T, theme), "--seconds", str(seconds),
-             "--seed", str(seed), "--out", audio] + variant + extra)
+        run(cmd)
     except subprocess.CalledProcessError:
         return None
     return " and ".join(layers)
+
+
+LIBRARY_LONG_TRACKS = 8  # library tracks chained into one long video's music bed
+
+
+def library_tracks(ch, theme, fmt):
+    """This theme's AI music library tracks, if the channel uses the library
+    for this format (themes.LIBRARY_FORMATS, default both) and it is mounted."""
+    import music_library as ML
+    if fmt not in getattr(ch.T, "LIBRARY_FORMATS", ("short", "long")):
+        return []
+    return ML.list_tracks(ML.root(), ch.slug, theme["key"])
+
+
+def mix_library_into_long(audio, tracks, volume, seed, loop):
+    """Lay library tracks under a long video's synth soundscape (in place).
+    Returns the disclosure's layer text, or None if it failed (synth kept)."""
+    import music_library as ML
+    picks = ML.pick_tracks(tracks, LIBRARY_LONG_TRACKS, volume, seed)
+    try:
+        run([sys.executable, os.path.join(SCRIPTS, "library_audio.py"), "--mode", "long",
+             "--tracks"] + picks + ["--seed", str(seed),
+                                    "--under", audio, "--out", audio] + (["--loop"] if loop else []))
+    except subprocess.CalledProcessError:
+        print("  ! library music mix failed; keeping the synth soundscape alone")
+        return None
+    return "the theme's soundscape"
+
+
+def _from_bank(bank_key, stem):
+    """Copy this upload's ready-made picture (+ depth) out of the picture bank."""
+    import picture_bank as PB
+    hit = PB.lookup(PB.root(), *bank_key)
+    if not hit:
+        return None
+    picture, depth, meta = hit
+    scene = f"{stem}_scene.png"
+    shutil.copyfile(picture, scene)
+    depth_out = None
+    if depth:
+        depth_out = f"{stem}_depth.png"
+        shutil.copyfile(depth, depth_out)
+    model = meta.get("model", PB.MODEL_LABEL)
+    print(f"  picture bank: {os.path.basename(picture)} ({model})")
+    return scene, depth_out, model
+
+
+def make_scene(theme_name, topic, width, height, seed, stem, bank_key=None):
+    """(scene, depth, model): this upload's AI picture, its depth map and the
+    model that made it -- to animate with make_animated_video --image.
+    bank_key=(slug, day, fmt): a scheduled upload first takes its picture from
+    the picture bank (picture_bank.py); otherwise imagee makes one now.
+    (None, None, None) when neither works -- the generative cloud is used."""
+    import imagee_client
+    if bank_key:
+        hit = _from_bank(bank_key, stem)
+        if hit:
+            return hit
+    if not imagee_client.enabled():
+        return None, None, None
+    prompt = imagee_client.scene_prompt(theme_name, topic)
+    scene = imagee_client.generate_scene(prompt, width, height, seed, f"{stem}_scene.png")
+    if not scene:
+        return None, None, None
+    return scene, imagee_client.generate_depth(scene, f"{stem}_depth.png"), "SDXS"
+
+
+def picture_args(scene, depth):
+    """make_animated_video.py flags that animate the imagee picture, if any."""
+    return (["--image", scene] if scene else []) + (["--depth", depth] if scene and depth else [])
+
+
+def montage_args(bank_key, stem, scene):
+    """--montage flags for a scheduled Short's extra bank pictures (parts 2..),
+    copied next to the upload; [] for long videos or when there are none."""
+    if not (scene and bank_key and bank_key[2] == "short"):
+        return []
+    import picture_bank as PB
+    args = []
+    for k, (picture, depth) in enumerate(PB.lookup_parts(PB.root(), *bank_key), start=2):
+        copy = f"{stem}_scene{k}.png"
+        shutil.copyfile(picture, copy)
+        spec = copy
+        if depth:
+            shutil.copyfile(depth, f"{stem}_depth{k}.png")
+            spec += f",{stem}_depth{k}.png"
+        args += ["--montage", spec]
+    if args:
+        print(f"  montage: {1 + len(args) // 2} scenes from the picture bank")
+    return args
 
 
 def long_hours_for(T, d):
@@ -450,7 +642,7 @@ def long_hours_for(T, d):
     return cycle[feature_number(T, d) % len(cycle)] if cycle else None
 
 
-def produce_one(ch, theme, fmt, out_dir, seed, run_date, volume=None, hours=None):
+def produce_one(ch, theme, fmt, out_dir, seed, run_date, volume=None, hours=None, bank=False):
     T = ch.T
     key = theme["key"]
     seed = render_seed(T, seed)
@@ -474,7 +666,13 @@ def produce_one(ch, theme, fmt, out_dir, seed, run_date, volume=None, hours=None
               else ["--seconds", str(duration)])
     segment = ["--segment-seconds", str(LONG_SEGMENT_SECONDS)] if hours else []
     engine, ai_layers = "synth", None
-    if acestep_wanted(T, theme, fmt):
+    library = library_tracks(ch, theme, fmt)
+    if fmt == "short" and library:
+        import music_library as ML
+        ai_layers = render_ai_music(T, theme, duration, seed, variant, stem, audio,
+                                    ML.pick_track(library, volume, seed))
+        engine = "acestep-library" if ai_layers is not None else engine
+    if engine == "synth" and acestep_wanted(T, theme, fmt):
         ai_layers = render_ai_music(T, theme, duration, seed, variant, stem, audio)
         if ai_layers is not None:
             engine = "acestep"
@@ -484,27 +682,41 @@ def produce_one(ch, theme, fmt, out_dir, seed, run_date, volume=None, hours=None
         run([sys.executable, os.path.join(SCRIPTS, "generate_theme_audio.py"),
              "--theme", theme["synth"]] + length +
             ["--seed", str(seed), "--out", audio] + variant + T.synth_args(theme))
+        if fmt == "long" and library:
+            ai_layers = mix_library_into_long(audio, library, volume, seed, loop=bool(hours))
+            engine = "synth+library" if ai_layers is not None else engine
+    import watermark  # inaudible proof-of-ownership code in the final audio
+    watermark.embed(audio, ch.slug, run_date, fmt, volume, seed, loop=bool(hours))
+    bank_key = (ch.slug, run_date, fmt) if bank else None  # scheduled uploads only
+    scene, depth, model = make_scene(theme["name"], T.topic_for(key), width, height, seed,
+                                     stem, bank_key)
+    # Features get their own thumbnail, rendered from this upload's seed (Shorts
+    # use a video frame). On an unverified channel it is made first and shown as
+    # the video's opening seconds, since YouTube won't take it as a thumbnail.
+    thumbnail, intro = None, []
+    if fmt == "long":
+        label = f"{hours} HOURS" if hours else None
+        if not is_verified(ch):
+            thumbnail = make_feature_thumbnail(ch, key, thumb, seed, volume, label, scene)
+            intro = ["--intro-image", thumbnail, "--intro-seconds", str(INTRO_SECONDS)]
     run([sys.executable, os.path.join(SCRIPTS, "make_animated_video.py"),
          "--audio", audio, "--duration-seconds", str(duration),
          "--width", str(width), "--height", str(height),
          "--color", T.ACCENT_COLORS[key], "--icon", os.path.join(ch.brand, "icon.png"),
-         "--topic", T.topic_for(key)] + segment + variant + ["--seed", str(seed), "--out", video])
+         "--topic", T.topic_for(key)] + segment + variant + picture_args(scene, depth) +
+        montage_args(bank_key, stem, scene) + intro + ["--seed", str(seed), "--out", video])
     vol = ["--volume", str(volume)] if volume else []
     hrs = ["--hours", str(hours)] if hours else []
-    ai = ["--ai-music", "--ai-layers", ai_layers] if engine == "acestep" else []
+    ai = ["--ai-music", "--ai-layers", ai_layers] if engine != "synth" else []
+    ai += ["--ai-visuals", model] if scene else []
     run([sys.executable, ch.script("make_metadata.py"),
          "--theme", key, "--format", fmt, "--out", meta] + vol + hrs + ai)
     import llm_copy  # optional unique opening paragraph (OPENROUTER_API_KEY)
     llm_copy.enrich_metadata(meta, T.BRAND_NAME, theme, fmt, volume, seed)
 
-    # Features get their own thumbnail, rendered from this upload's seed. Shorts
-    # use an auto-selected video frame -- skip the custom thumbnail to save quota.
-    if fmt == "long":
-        label = f"{hours} HOURS" if hours else None
-        thumbnail_rel = os.path.relpath(
-            make_feature_thumbnail(ch, key, thumb, seed, volume, label), ROOT)
-    else:
-        thumbnail_rel = None
+    if fmt == "long" and thumbnail is None:
+        thumbnail = make_feature_thumbnail(ch, key, thumb, seed, volume, label, scene)
+    thumbnail_rel = os.path.relpath(thumbnail, ROOT) if thumbnail else None
     report = qc(T, fmt, video, duration)
 
     manifest = {
@@ -516,6 +728,8 @@ def produce_one(ch, theme, fmt, out_dir, seed, run_date, volume=None, hours=None
         "thumbnail": thumbnail_rel,
         "metadata": os.path.relpath(meta, ROOT),
         "music_engine": engine,
+        "scene": os.path.relpath(scene, ROOT) if scene else None,
+        "thumbnail_in_video": bool(intro),
         "qc": report,
         "status": "queued" if not report["problems"] else "qc_failed",
     }
@@ -573,21 +787,20 @@ def produce_main(T):
     hours = args.hours or long_hours_for(T, run_date)
     os.makedirs(args.out_dir, exist_ok=True)
 
-    def one(theme, fmt, s, volume=None):
-        return produce_one(ch, theme, fmt, args.out_dir, s, run_date, volume, hours)
+    def one(theme, fmt, s, volume=None, bank=False):
+        return produce_one(ch, theme, fmt, args.out_dir, s, run_date, volume, hours, bank)
 
     results = []
     if args.slot is not None:
         pick = scheduled_slot(T, run_date, args.slot)
         if pick is None:
-            print(f"No feature on {run_date}: features go out every {_every(T)} days "
-                  f"(next: {next_feature_day(T, run_date)}). Nothing to produce.")
+            print(nothing_due(T, run_date, args.slot))
             return
         theme, fmt, vol = pick
         print(f"Slot {args.slot} for {run_date}: {theme['key']} {fmt} Vol. {vol}")
-        results.append(one(theme, fmt, seed + args.slot, vol))
+        results.append(one(theme, fmt, seed + args.slot, vol, bank=True))
     elif args.shorts or args.longs:
-        k, n = feature_number(T, run_date), _rules_day(run_date)
+        k, n = feature_number(T, run_date), short_number(T, run_date)
         for i in range(args.longs):
             theme, vol = feature_at(T, k + i)
             results.append(one(theme, "long", seed + i * 10, vol))
@@ -598,8 +811,9 @@ def produce_main(T):
         if is_feature_day(T, run_date):
             theme, vol = feature_for(T, run_date)
             results.append(one(theme, "long", seed, vol))
-        theme, vol = short_for(T, run_date)
-        results.append(one(theme, "short", seed + 1, vol))
+        if is_short_day(T, run_date):
+            theme, vol = short_for(T, run_date)
+            results.append(one(theme, "short", seed + 1, vol))
     else:
         theme = T.resolve_theme(args.theme, run_date)
         formats = ["short", "long"] if args.format == "both" else [args.format]
@@ -630,6 +844,7 @@ def produce_main(T):
 THUMB_W, THUMB_H = 1280, 720
 THUMB_MARGIN_X = 62
 THUMB_MAX_TEXT_W = 660
+SCENE_THUMB_LEVEL = 0.75  # an imagee scene behind the headline, dimmed for contrast
 FONT_CANDIDATES = [
     r"C:\Windows\Fonts\impact.ttf",
     r"C:\Windows\Fonts\arialbd.ttf",
@@ -721,7 +936,32 @@ def grade_and_badge(img, volume, fill, rng, length_label=None):
     return img
 
 
-def render_thumbnail(T, style, key, out_path, seed=None, volume=None, length_label=None):
+SCENE_THUMB_TRIM = 0.04  # cut the picture's outer 4%, as the video's zoom hides it too
+
+
+def _scene_background(path, rng, jitter):
+    """The picture the video animates, edges trimmed (where an AI model's stray
+    marks sit) and dimmed so the headline reads."""
+    import tempfile
+
+    from PIL import Image, ImageEnhance
+    with Image.open(path) as im:
+        im = im.convert("RGB")
+        dx, dy = int(im.width * SCENE_THUMB_TRIM), int(im.height * SCENE_THUMB_TRIM)
+        trimmed = im.crop((dx, dy, im.width - dx, im.height - dy))
+    with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tmp:
+        trimmed.save(tmp.name)
+    try:
+        base = _photo_background(tmp.name, rng, jitter)
+    finally:
+        os.remove(tmp.name)
+    return ImageEnhance.Brightness(base).enhance(SCENE_THUMB_LEVEL)
+
+
+def render_thumbnail(T, style, key, out_path, seed=None, volume=None, length_label=None,
+                     scene=None):
+    """scene: optional imagee picture, used instead of the style's noise/photo
+    background. Hand-made art is finished and is never replaced."""
     import numpy as np
     from PIL import Image, ImageDraw
     ch = Channel(T)
@@ -735,7 +975,9 @@ def render_thumbnail(T, style, key, out_path, seed=None, volume=None, length_lab
         img = Image.open(src).convert("RGB").resize((THUMB_W, THUMB_H))
         img = grade_and_badge(img, volume, style["pill_fill"], rng, length_label) if jitter else img
     else:
-        if style["background"] == "noise":
+        if scene:
+            base = _scene_background(scene, rng, jitter)
+        elif style["background"] == "noise":
             base = _noise_background(T, key, rng)
         else:
             base = _photo_background(os.path.join(ROOT, style["background"]), rng, jitter)
@@ -772,13 +1014,16 @@ def thumbnails_main(T, style):
     p.add_argument("--seed", type=int, default=None, help="per-upload variation seed")
     p.add_argument("--volume", type=int, default=None, help="adds 'VOL. N' to the badge")
     p.add_argument("--length-label", default=None, help="badge length text, e.g. '10 HOURS'")
+    p.add_argument("--scene", default=None,
+                   help="with --theme: the upload's imagee picture, used as the background")
     p.add_argument("--all", action="store_true", help="regenerate every committed fallback")
     p.add_argument("--themes", default=None, help="comma-separated keys to regenerate")
     args = p.parse_args()
 
     if args.theme:
         out = args.out or os.path.join(ch.thumbs_gen, f"{args.theme}.png")
-        render_thumbnail(T, style, args.theme, out, args.seed, args.volume, args.length_label)
+        render_thumbnail(T, style, args.theme, out, args.seed, args.volume, args.length_label,
+                         args.scene)
         print(f"Wrote {out}")
         return
 
@@ -793,7 +1038,7 @@ def thumbnails_main(T, style):
     print(f"Done: {len(keys)} thumbnail(s).")
 
 
-def make_feature_thumbnail(ch, key, out_path, seed, volume, length_label=None):
+def make_feature_thumbnail(ch, key, out_path, seed, volume, length_label=None, scene=None):
     """Render this upload's own thumbnail; if that fails for any reason (fonts,
     missing art), fall back to the committed per-theme one so the upload is
     never blocked over an optional extra."""
@@ -803,6 +1048,8 @@ def make_feature_thumbnail(ch, key, out_path, seed, volume, length_label=None):
         cmd += ["--volume", str(volume)]
     if length_label:
         cmd += ["--length-label", length_label]
+    if scene:
+        cmd += ["--scene", scene]
     print("+", " ".join(cmd))
     if subprocess.run(cmd).returncode == 0 and os.path.exists(out_path):
         return out_path
@@ -882,8 +1129,11 @@ def publish_main(T):
         if existing is not None:
             existing.add(U._norm_title(meta["title"]))
         # Custom thumbnails need a phone-verified channel; without it the API
-        # returns 403 -- never fail the upload over an optional extra.
-        if man.get("thumbnail"):
+        # returns 403 -- never fail the upload over an optional extra. An
+        # unverified channel's thumbnail is already the video's opening seconds.
+        if man.get("thumbnail") and not is_verified(ch):
+            man["thumbnail_status"] = "in-video intro (channel not verified)"
+        elif man.get("thumbnail"):
             try:
                 U.set_thumbnail(youtube, video_id, os.path.join(ROOT, man["thumbnail"]))
                 man["thumbnail_status"] = "set"
@@ -898,6 +1148,9 @@ def publish_main(T):
 
         man["video_id"] = video_id
         man["status"] = f"uploaded_{args.privacy}"
+        if args.privacy == "public":  # cross-post to the channel's Facebook Page
+            import facebook_upload
+            man["facebook_status"] = facebook_upload.publish(ch.slug, man, meta, video)
         with open(mpath, "w", encoding="utf-8") as f:
             json.dump(man, f, ensure_ascii=False, indent=2)
         print(f"  -> https://youtu.be/{video_id}  (status: {man['status']})")

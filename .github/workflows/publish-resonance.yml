@@ -35,9 +35,11 @@ name: daily-produce-resonance
 #   RESONANCE_YT_REFRESH_TOKEN                (this channel's own authorisation of that client)
 
 on:
-  schedule:
-    - cron: "0 11 * * *"    # slot 0   11:00 UTC  feature -- feature days only (every 4 days)
-    - cron: "0 23 * * *"    # slot 1   23:00 UTC  short
+  # Scheduling moved to Modal (modal_app.py -> <channel>_slot0 / _slot1).
+  # Disabled during cutover; un-comment to roll back off Modal. See MODAL.md.
+  # schedule:
+  #   - cron: "0 11 * * *"    # slot 0   11:00 UTC  feature -- feature days only (every 4 days)
+  #   - cron: "0 23 * * *"    # slot 1   23:00 UTC  short
   workflow_dispatch:
     inputs:
       privacy:

@@ -22,10 +22,16 @@ Usage (from inside the repo folder):
     # each other channel: same file, its own prefix
     python scripts/get_refresh_token.py --client-secret client_secret.json --prefix HEARTH_YT --set-secrets
     (AETHER_YT, SANCTUARY_YT, HORIZON_YT, RESONANCE_YT, MANOR_YT likewise)
+
+    # Modal instead of GitHub (see MODAL.md): --modal writes the token straight
+    # into the Modal secret yt-<channel> (yt-meditated for YT), plus the shared
+    # client into yt-client the first time. Values are never printed.
+    python scripts/get_refresh_token.py --client-secret client_secret.json --prefix HEARTH_YT --modal
 """
 import argparse
 import shutil
 import subprocess
+import sys
 
 from google_auth_oauthlib.flow import InstalledAppFlow
 
@@ -36,6 +42,32 @@ SCOPES = [
     "https://www.googleapis.com/auth/youtube.upload",
     "https://www.googleapis.com/auth/youtube",
 ]
+MODAL_CLIENT_SECRET = "yt-client"  # YT_CLIENT_ID / YT_CLIENT_SECRET, shared by every channel
+
+
+def modal_secret_for(prefix):
+    """The Modal secret (modal_app.py) holding this prefix's refresh token."""
+    if prefix == "YT":
+        return "yt-meditated"
+    return f"yt-{prefix.removesuffix('_YT').lower()}"
+
+
+def store_in_modal(pairs, prefix, force_client):
+    """Write the token (and, first time or on request, the shared client) into
+    Modal secrets. Values go from memory to Modal's API -- never printed."""
+    import modal  # only needed for --modal
+
+    existing = {s.name for s in modal.Secret.objects.list()}
+    values = dict(pairs)
+    client_keys = ("YT_CLIENT_ID", "YT_CLIENT_SECRET")
+    targets = [(modal_secret_for(prefix), {f"{prefix}_REFRESH_TOKEN"})]
+    if force_client or MODAL_CLIENT_SECRET not in existing:
+        targets.insert(0, (MODAL_CLIENT_SECRET, set(client_keys)))
+    for name, keys in targets:
+        modal.Secret.objects.delete(name, allow_missing=True)
+        modal.Secret.objects.create(name, {k: values[k] for k in sorted(keys)})
+        print(f"  Modal secret {name}: {', '.join(sorted(keys))}")
+    print("Now redeploy so this channel's schedules go live: modal deploy modal_app.py")
 
 
 def main():
@@ -49,12 +81,24 @@ def main():
     p.add_argument("--set-client", action="store_true",
                    help="also store the shared YT_CLIENT_ID / YT_CLIENT_SECRET "
                         "(done automatically for --prefix YT)")
+    p.add_argument("--modal", action="store_true",
+                   help="store into Modal secrets (yt-client + yt-<channel>) instead of GitHub")
     args = p.parse_args()
 
     flow = InstalledAppFlow.from_client_secrets_file(args.client_secret, SCOPES)
-    creds = flow.run_local_server(port=0)
+    # prompt=consent: Google only issues a refresh token on a consent screen, so
+    # re-minting a channel that already approved this client still gets one.
+    creds = flow.run_local_server(port=0, prompt="consent")
+    if not creds.refresh_token:
+        sys.exit("Google returned no refresh token -- run again and approve the consent screen.")
 
     pairs = [(f"{args.prefix}_REFRESH_TOKEN", creds.refresh_token)]
+    if args.modal:
+        print(f"\nOAuth client used: {creds.client_id}")
+        store_in_modal([("YT_CLIENT_ID", creds.client_id),
+                        ("YT_CLIENT_SECRET", creds.client_secret)] + pairs,
+                       args.prefix, args.prefix == "YT" or args.set_client)
+        return
     if args.prefix == "YT" or args.set_client:
         pairs = [("YT_CLIENT_ID", creds.client_id),
                  ("YT_CLIENT_SECRET", creds.client_secret)] + pairs

@@ -110,7 +110,7 @@ def qc(fmt, video_path, hours):
     return {"duration_sec": round(dur, 2), "resolution": res, "problems": problems}
 
 
-def produce_one(theme, fmt, out_dir, hours, seed, run_date, volume=None):
+def produce_one(theme, fmt, out_dir, hours, seed, run_date, volume=None, bank=False):
     key = theme["key"]
     seed = K.render_seed(T, seed)  # this channel's own seed: never shared with another channel
     variant = ["--variant", str(volume)] if volume else []
@@ -126,21 +126,30 @@ def produce_one(theme, fmt, out_dir, hours, seed, run_date, volume=None):
 
     gta = os.path.join(HERE, "generate_theme_audio.py")
     mv = os.path.join(HERE, "make_animated_video.py")
+    # Optional imagee picture + depth map (IMAGEE_APP set): the video animates it.
+    width, height = (1080, 1920) if fmt == "short" else (1920, 1080)
+    bank_key = (K.Channel(T).slug, run_date, fmt) if bank else None  # scheduled only
+    scene, depth, model = K.make_scene(theme["name"], T.topic_for(key), width, height, seed,
+                                       stem, bank_key)
 
     def animate(seconds, width, height, segment=None):
+        import watermark  # inaudible proof-of-ownership code in the final audio
+        watermark.embed(audio, K.Channel(T).slug, run_date, fmt, volume, seed,
+                        loop=fmt == "long")
         cmd = [sys.executable, mv, "--audio", audio, "--duration-seconds", str(seconds),
                "--width", str(width), "--height", str(height),
                "--color", T.accent_for(key), "--icon", ICON, "--topic", T.topic_for(key),
                "--dim", str(T.VISUAL_DIM), "--seed", str(seed), "--out", video] + variant
         if segment:
             cmd += ["--segment-seconds", str(segment)]
-        run(cmd)
+        run(cmd + K.picture_args(scene, depth) + K.montage_args(bank_key, stem, scene))
     mm = os.path.join(HERE, "make_metadata.py")
 
     # Optional wellness frequency layers (Solfeggio/432 tone(s), brainwave beat,
     # bowl) plus tone-shaping (soft timbre, reverb wash, high-tone de-emphasis).
     freq = T.synth_args(theme)
-    vol = ["--volume", str(volume)] if volume else []
+    meta_flags = ["--volume", str(volume)] if volume else []
+    meta_flags += ["--ai-visuals", model] if scene else []  # disclosed in the description
 
     has_ai_clips = os.path.isdir(os.path.join(CLIPS_DIR, key)) and any(
         f.endswith(".wav") for f in os.listdir(os.path.join(CLIPS_DIR, key))
@@ -148,32 +157,41 @@ def produce_one(theme, fmt, out_dir, hours, seed, run_date, volume=None):
     bla = os.path.join(HERE, "build_long_audio.py")
 
     engine = "synth"
+    library = K.library_tracks(K.Channel(T), theme, fmt)  # AI music library, if mounted
     if fmt == "short":
         ai_layers = None
-        if K.acestep_wanted(T, theme, "short"):
+        if library:
+            import music_library as ML
+            ai_layers = K.render_ai_music(T, theme, SHORT_SECONDS, seed, variant, stem, audio,
+                                          ML.pick_track(library, volume, seed))
+            engine = "acestep-library" if ai_layers is not None else engine
+        if ai_layers is None and K.acestep_wanted(T, theme, "short"):
             ai_layers = K.render_ai_music(T, theme, SHORT_SECONDS, seed, variant, stem, audio)
             if ai_layers is None:
                 print("  ! ACE-Step render failed; using the synth for this upload")
+            else:
+                engine = "acestep"
         if ai_layers is None:
             run([sys.executable, gta, "--theme", theme["synth"], "--seconds", str(SHORT_SECONDS),
                  "--seed", str(seed), "--out", audio] + variant + freq)
-        else:
-            engine = "acestep"
         animate(SHORT_SECONDS, 1080, 1920)
-        ai = ["--ai-music", "--ai-layers", ai_layers] if engine == "acestep" else []
-        run([sys.executable, mm, "--theme", key, "--format", "short", "--out", meta] + vol + ai)
-    elif has_ai_clips:
-        run([sys.executable, bla, "--theme", key, "--seconds", str(LONG_LOOP_SECONDS),
-             "--seed", str(seed), "--out", audio])
-        animate(hours * 3600, 1920, 1080, LONG_SEGMENT_SECONDS)
-        run([sys.executable, mm, "--theme", key, "--format", "long", "--hours", str(hours),
-             "--out", meta] + vol)
+        ai = ["--ai-music", "--ai-layers", ai_layers] if engine != "synth" else []
+        run([sys.executable, mm, "--theme", key, "--format", "short", "--out", meta] + meta_flags + ai)
     else:
-        run([sys.executable, gta, "--theme", theme["synth"], "--loop-seconds", str(LONG_LOOP_SECONDS),
-             "--seed", str(seed), "--out", audio] + variant + freq)
+        if has_ai_clips:
+            run([sys.executable, bla, "--theme", key, "--seconds", str(LONG_LOOP_SECONDS),
+                 "--seed", str(seed), "--out", audio])
+        else:
+            run([sys.executable, gta, "--theme", theme["synth"], "--loop-seconds",
+                 str(LONG_LOOP_SECONDS), "--seed", str(seed), "--out", audio] + variant + freq)
+        ai = []
+        if library and not has_ai_clips:
+            layers = K.mix_library_into_long(audio, library, volume, seed, loop=True)
+            if layers is not None:
+                engine, ai = "synth+library", ["--ai-music", "--ai-layers", layers]
         animate(hours * 3600, 1920, 1080, LONG_SEGMENT_SECONDS)
         run([sys.executable, mm, "--theme", key, "--format", "long", "--hours", str(hours),
-             "--out", meta] + vol)
+             "--out", meta] + meta_flags + ai)
 
     import llm_copy  # optional unique opening paragraph (OPENROUTER_API_KEY)
     llm_copy.enrich_metadata(meta, T.BRAND_NAME, theme, fmt, volume, seed)
@@ -196,6 +214,7 @@ def produce_one(theme, fmt, out_dir, hours, seed, run_date, volume=None):
         "thumbnail": thumbnail_rel,
         "metadata": os.path.relpath(meta, ROOT),
         "music_engine": engine,
+        "scene": os.path.relpath(scene, ROOT) if scene else None,
         "qc": report,
         "status": "queued" if not report["problems"] else "qc_failed",
     }
@@ -251,15 +270,14 @@ def main():
     if args.slot is not None:
         pick = K.scheduled_slot(T, run_date, args.slot)
         if pick is None:
-            print(f"No long-form on {run_date}: they go out every {K._every(T)} days "
-                  f"(next: {K.next_feature_day(T, run_date)}). Nothing to produce.")
+            print(K.nothing_due(T, run_date, args.slot))
             return
         theme, fmt, vol = pick
         print(f"Slot {args.slot} for {run_date}: {theme['key']} {fmt} Vol. {vol}")
         results.append(produce_one(theme, fmt, args.out_dir, args.hours, seed + args.slot,
-                                   run_date, vol))
+                                   run_date, vol, bank=True))
     elif args.shorts or args.longs:
-        k, n = K.feature_number(T, run_date), K._rules_day(run_date)
+        k, n = K.feature_number(T, run_date), K.short_number(T, run_date)
         for i in range(args.longs):
             theme, vol = K.feature_at(T, k + i)
             results.append(produce_one(theme, "long", args.out_dir, args.hours,
@@ -273,9 +291,10 @@ def main():
             theme, vol = K.feature_for(T, run_date)
             results.append(produce_one(theme, "long", args.out_dir, args.hours, seed,
                                        run_date, vol))
-        theme, vol = K.short_for(T, run_date)
-        results.append(produce_one(theme, "short", args.out_dir, args.hours, seed + 1,
-                                   run_date, vol))
+        if K.is_short_day(T, run_date):
+            theme, vol = K.short_for(T, run_date)
+            results.append(produce_one(theme, "short", args.out_dir, args.hours, seed + 1,
+                                       run_date, vol))
     else:
         theme = T.resolve_theme(args.theme, run_date)
         formats = ["short", "long"] if args.format == "both" else [args.format]

@@ -56,8 +56,23 @@ import numpy as np
 from PIL import Image, ImageFilter
 
 FPS = 18                 # slow, deliberate motion -- matches the ambient mood
+SHORT_FPS = 30           # Shorts: smoother cinematic camera moves
+SHORT_IMAGE_SCALE = 1.0  # Shorts: draw the picture at full 1080x1920
 INTERNAL_SCALE = 0.4167  # render the generative layer at ~5/12 size, then upscale
 PAN_MARGIN = 0.35        # fraction of viewport size the camera can drift across
+IMAGE_INTERNAL_SCALE = 0.5  # --image: an imagee picture's real detail is ~half of 1080p
+IMAGE_VIGNETTE = "PI/4.5"   # --image: soft edge darkening only, no colour grade
+IMAGE_VIGNETTE_ANGLE = np.pi / 4.5  # the same, for the GPU's own vignette
+GPU_IMAGE_SCALE = 1.0      # --image on a GPU (ANIMATION_DEVICE=cuda): draw at full size
+ENCODERS = {
+    "x264": ["-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p"],
+    # Shorts: slower preset, higher quality (they are short, so it costs little)
+    "x264-hq": ["-c:v", "libx264", "-preset", "medium", "-crf", "19",
+                "-profile:v", "high", "-pix_fmt", "yuv420p"],
+    # the GPU's own encoder, similar quality to x264 veryfast at CRF 23
+    "nvenc": ["-c:v", "h264_nvenc", "-preset", "p5", "-rc", "vbr", "-cq", "23", "-b:v", "0",
+              "-pix_fmt", "yuv420p"],
+}
 
 # Per-topic motion/color profiles. These keep the shared engine fully
 # abstract -- no literal flame/water/leaf shapes are drawn -- but push the
@@ -473,37 +488,149 @@ def loop_period(period, segment_sec):
 
 
 def build_ffmpeg_command(audio_path, duration_sec, width, height, out_path, iw, ih, icon,
-                          topic="neutral", periodic=False):
+                          topic="neutral", periodic=False, image_mode=False, encoder="x264",
+                          intro=None, fps=FPS):
     """Encode the piped frames. audio_path=None renders a silent, loopable
-    video-only segment (see main's --segment-seconds)."""
+    video-only segment (see main's --segment-seconds). image_mode: the frames
+    are an animated picture (image_animation.py), which does its own light and
+    colour -- so only a soft vignette is added, no tint/flicker grade."""
     profile = TOPIC_PROFILES.get(topic, TOPIC_PROFILES["neutral"])
     period = profile["flicker_period"]
     if periodic:
         period = loop_period(period, duration_sec)
     icon_w = _even(width * 0.09)
+    if image_mode:
+        grade = f"[0:v]vignette={IMAGE_VIGNETTE},"
+    else:
+        grade = (f"[0:v]eq=saturation={profile['saturation']}:contrast={profile['contrast']}:"
+                 f"brightness='{profile['flicker_amp']}*sin(2*PI*t/{period:g})':eval=frame,"
+                 f"vignette={profile['vignette']},")
     filter_complex = (
-        f"[0:v]eq=saturation={profile['saturation']}:contrast={profile['contrast']}:"
-        f"brightness='{profile['flicker_amp']}*sin(2*PI*t/{period:g})':eval=frame,"
-        f"vignette={profile['vignette']},scale={width}:{height}:flags=lanczos,format=rgba[bg];"
+        grade + f"scale={width}:{height}:flags=lanczos,format=rgba[bg];"
         f"[1:v]scale={icon_w}:-1,colorchannelmixer=aa=0.32[icon];"
         f"[bg][icon]overlay=W-w-{_even(width*0.03)}:H-h-{_even(height*0.03)}:format=auto,"
-        f"format=yuv420p[vout]"
+        f"format=yuv420p" + ("[v0];" + intro_filter(3 if audio_path else 2, width, height,
+                                                    intro[1], "v0") if intro else "[vout]")
     )
     cmd = ["ffmpeg", "-y",
-           "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{iw}x{ih}", "-r", str(FPS),
+           "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{iw}x{ih}", "-r", str(fps),
            "-i", "pipe:0",
            "-i", icon]
     if audio_path:
         cmd += ["-i", audio_path]
+    if intro:
+        cmd += intro_input(*intro, fps=fps)
     cmd += ["-filter_complex", filter_complex, "-map", "[vout]"]
+    codec = ENCODERS[encoder]
     if audio_path:
-        cmd += ["-map", "2:a", "-t", str(duration_sec), "-r", str(FPS),
-                "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p",
+        cmd += ["-map", "2:a", "-t", str(duration_sec), "-r", str(fps)] + codec + [
                 "-c:a", "aac", "-b:a", "192k", "-shortest", out_path]
     else:
-        cmd += ["-an", "-t", str(duration_sec), "-r", str(FPS),
-                "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", out_path]
+        cmd += ["-an", "-t", str(duration_sec), "-r", str(fps)] + codec + [out_path]
     return cmd
+
+
+def intro_input(path, seconds, fps=FPS):
+    """ffmpeg input args for the thumbnail intro still."""
+    return ["-loop", "1", "-framerate", str(fps), "-t", f"{seconds:g}", "-i", path]
+
+
+def intro_filter(idx, width, height, seconds, base):
+    """Thumbnail intro (unverified channels, see channel_kit.UNVERIFIED_CHANNELS):
+    the still fills the frame for `seconds`, its last second fading away to the
+    animation underneath (`base`), which then continues on its own."""
+    return (f"[{idx}:v]scale={width}:{height}:force_original_aspect_ratio=increase,"
+            f"crop={width}:{height},format=yuva420p,"
+            f"fade=t=out:st={max(0.0, seconds - 1):g}:d=1:alpha=1[intro];"
+            f"[{base}][intro]overlay=eof_action=pass:format=auto,format=yuv420p[vout]")
+
+
+def prefinished_ffmpeg_command(audio_path, duration_sec, width, height, out_path, encoder,
+                               intro=None, fps=FPS):
+    """For frames already finished on the GPU (vignette, logo, yuv420p --
+    image_animation_gpu.py): ffmpeg only encodes (plus the optional intro)."""
+    cmd = ["ffmpeg", "-y", "-f", "rawvideo", "-pix_fmt", "yuv420p", "-s", f"{width}x{height}",
+           "-r", str(fps), "-i", "pipe:0"]
+    if audio_path:
+        cmd += ["-i", audio_path]
+    if intro:
+        cmd += intro_input(*intro, fps=fps)
+        cmd += ["-filter_complex",
+                intro_filter(2 if audio_path else 1, width, height, intro[1], "0:v"),
+                "-map", "[vout]"]
+    else:
+        cmd += ["-map", "0:v"]
+    if audio_path:
+        cmd += ["-map", "1:a"]
+    cmd += ["-t", str(duration_sec), "-r", str(fps)] + ENCODERS[encoder]
+    if audio_path:
+        cmd += ["-c:a", "aac", "-b:a", "192k", "-shortest"]
+    else:
+        cmd += ["-an"]
+    return cmd + [out_path]
+
+
+def nvenc_available():
+    """Can this machine's ffmpeg encode on the GPU (h264_nvenc)?"""
+    probe = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-f", "lavfi",
+             "-i", "color=c=black:s=256x256:d=0.2", "-c:v", "h264_nvenc", "-f", "null", "-"]
+    try:
+        return subprocess.run(probe, capture_output=True, timeout=60).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def render_plans(image):
+    """Ordered (device, encoder) attempts. GPU ones only for --image, only when
+    ANIMATION_DEVICE=cuda and a GPU is really there; CPU + x264 always last."""
+    plans = []
+    if image and os.environ.get("ANIMATION_DEVICE", "").lower() == "cuda":
+        from image_animation_gpu import cuda_ready
+        if cuda_ready():
+            if nvenc_available():
+                plans.append(("cuda", "nvenc"))
+            plans.append(("cuda", "x264"))
+        else:
+            print("  ! ANIMATION_DEVICE=cuda but no CUDA GPU visible; drawing on CPU")
+    plans.append((None, "x264"))
+    return plans
+
+
+def _pipe_frames(proc, n_frames, frame):
+    """Feed frames to ffmpeg from a writer thread, so the next frame is drawn
+    (e.g. on the GPU) while ffmpeg takes the last one."""
+    import queue
+    import threading
+    q, failed = queue.Queue(maxsize=8), []
+
+    def writer():
+        try:
+            while True:
+                buf = q.get()
+                if buf is None:
+                    return
+                proc.stdin.write(buf)
+        except (OSError, ValueError) as e:  # ffmpeg died: stop feeding it
+            failed.append(e)
+
+    th = threading.Thread(target=writer, daemon=True)
+    th.start()
+    try:
+        for i in range(n_frames):
+            buf = frame(i).tobytes()
+            while True:
+                if failed:
+                    raise failed[0]
+                try:
+                    q.put(buf, timeout=1)
+                    break
+                except queue.Full:
+                    continue
+    finally:
+        q.put(None)
+        th.join()
+    if failed:
+        raise failed[0]
 
 
 def loop_mux_command(segment_path, audio_path, duration_sec, out_path):
@@ -518,19 +645,94 @@ def loop_mux_command(segment_path, audio_path, duration_sec, out_path):
 
 
 def render(audio, duration, width, height, color, icon, topic, seed, out, periodic=False,
-           variant=None, dim=1.0):
-    iw = _even(width * INTERNAL_SCALE)
-    ih = _even(height * INTERNAL_SCALE)
-    cmd = build_ffmpeg_command(audio, duration, width, height, out, iw, ih, icon, topic, periodic)
+           variant=None, dim=1.0, image=None, depth=None, device=None, encoder="x264",
+           intro=None, montage=None):
+    """image: animate that picture (with its depth map, if given) instead of
+    the generative cloud -- see image_animation.py. device="cuda" draws it on
+    the GPU (at full size); encoder picks x264 (CPU) or nvenc (GPU)."""
+    import time
+    short = bool(image) and height > width and not periodic
+    fps = SHORT_FPS if short else FPS
+    if short and encoder == "x264":
+        encoder = "x264-hq"
+    if image:
+        scale = GPU_IMAGE_SCALE if device else (SHORT_IMAGE_SCALE if short
+                                                else IMAGE_INTERNAL_SCALE)
+    else:
+        scale = INTERNAL_SCALE
+    iw = _even(width * scale)
+    ih = _even(height * scale)
+    # On a GPU at full size, the vignette/logo/colour conversion happen on the
+    # device too (ffmpeg's CPU filters were the bottleneck at 1080p).
+    prefinished = bool(image and device and (iw, ih) == (width, height))
+    if image:
+        from image_animation import image_frame_maker
+        finish = ({"vignette": IMAGE_VIGNETTE_ANGLE, "icon": icon, "yuv": True}
+                  if prefinished else None)
+        # Shorts (vertical, not looped) get the cinematic camera move; long
+        # videos keep the calm, loop-safe motion for sleep.
+        cinematic = height > width and not periodic
+        if montage and not periodic:  # several scenes, crossfaded (Shorts)
+            from image_animation import montage_frame_maker
+            n_frames, frame, look = montage_frame_maker(
+                [(image, depth)] + list(montage), duration, iw, ih, seed, topic, variant,
+                dim, device=device, finish=finish, cinematic=cinematic, fps=fps)
+        else:
+            n_frames, frame, look = image_frame_maker(
+                image, depth, duration, iw, ih, seed, topic, periodic, variant, dim,
+                device=device, finish=finish, cinematic=cinematic, fps=fps)
+    else:
+        n_frames, frame, look = frame_maker(duration, iw, ih, color, seed, topic, periodic,
+                                            variant, dim)
+    if prefinished:
+        cmd = prefinished_ffmpeg_command(audio, duration, width, height, out, encoder, intro,
+                                         fps=fps)
+    else:
+        cmd = build_ffmpeg_command(audio, duration, width, height, out, iw, ih, icon, topic,
+                                   periodic, image_mode=bool(image), encoder=encoder,
+                                   intro=intro, fps=fps)
     print("Running:", " ".join(cmd))
+    print(f"Look: {look} | draw={device or 'cpu'} encode={encoder} {iw}x{ih}")
+    t0 = time.time()
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE)
     try:
-        render_frames(proc.stdin, duration, iw, ih, color, seed, topic, periodic, variant, dim)
+        _pipe_frames(proc, n_frames, frame)
     finally:
         proc.stdin.close()
     ret = proc.wait()
     if ret != 0:
         raise subprocess.CalledProcessError(ret, cmd)
+    took = time.time() - t0
+    print(f"Rendered {n_frames} frames in {took:.0f}s ({n_frames / max(took, 1e-6):.1f} fps)")
+
+
+def render_any(plans, **kw):
+    """Try each (device, encoder) plan in order; a GPU problem falls back to
+    the next plan, so an upload is never blocked by the GPU path."""
+    for i, (device, encoder) in enumerate(plans):
+        try:
+            render(device=device, encoder=encoder, **kw)
+            return device, encoder
+        except Exception as e:  # noqa: BLE001 -- any failure: try the next plan
+            if i == len(plans) - 1:
+                raise
+            print(f"  ! render with draw={device or 'cpu'} encode={encoder} failed "
+                  f"({type(e).__name__}: {e}); trying the next way")
+    raise RuntimeError("no render plan")
+
+
+def _montage_args(p, args):
+    """[(picture, depth or None)] from the repeated --montage PICTURE[,DEPTH]."""
+    scenes = []
+    for spec in args.montage:
+        picture, _, depth = spec.partition(",")
+        for path in filter(None, (picture, depth)):
+            if not os.path.isfile(path):
+                p.error(f"--montage {path} does not exist")
+        scenes.append((picture, depth or None))
+    if scenes and not args.image:
+        p.error("--montage needs --image")
+    return scenes
 
 
 def main():
@@ -554,21 +756,48 @@ def main():
                         "consecutive uploads of a theme never share a look")
     p.add_argument("--dim", type=float, default=1.0,
                    help="overall brightness, 0..1 (e.g. 0.45 keeps a sleep channel near-dark)")
+    p.add_argument("--image", default=None,
+                   help="animate this picture (e.g. the upload's imagee scene) instead of "
+                        "the generative cloud -- see image_animation.py")
+    p.add_argument("--depth", default=None,
+                   help="with --image: its depth map (grayscale, brighter = nearer) for the "
+                        "parallax camera; without it, near = bottom of the frame")
+    p.add_argument("--intro-image", default=None,
+                   help="open the video with this still (e.g. the thumbnail), fading into "
+                        "the animation -- for channels that can't set custom thumbnails")
+    p.add_argument("--intro-seconds", type=float, default=3.0)
+    p.add_argument("--montage", action="append", default=[], metavar="PICTURE[,DEPTH]",
+                   help="with --image: another scene for a montage (repeat); the clip is "
+                        "split evenly between --image and these, with crossfades")
     p.add_argument("--out", default="animated.mp4")
     args = p.parse_args()
+    for flag, path in (("--image", args.image), ("--depth", args.depth),
+                       ("--intro-image", args.intro_image)):
+        if path and not os.path.isfile(path):
+            p.error(f"{flag} {path} does not exist")
+    if args.depth and not args.image:
+        p.error("--depth needs --image")
 
     seg = args.segment_seconds
     if 0 < seg < args.duration_seconds:
+        if args.intro_image:
+            print("  ! --intro-image ignored for a looped segment (it would repeat every loop)")
         segment = args.out + ".segment.mp4"
-        render(None, seg, args.width, args.height, args.color, args.icon, args.topic,
-               args.seed, segment, periodic=True, variant=args.variant, dim=args.dim)
+        render_any(render_plans(args.image), audio=None, duration=seg, width=args.width,
+                   height=args.height, color=args.color, icon=args.icon, topic=args.topic,
+                   seed=args.seed, out=segment, periodic=True, variant=args.variant,
+                   dim=args.dim, image=args.image, depth=args.depth)
         cmd = loop_mux_command(segment, args.audio, args.duration_seconds, args.out)
         print("Running:", " ".join(cmd))
         subprocess.run(cmd, check=True)
         os.remove(segment)
     else:
-        render(args.audio, args.duration_seconds, args.width, args.height, args.color,
-               args.icon, args.topic, args.seed, args.out, variant=args.variant, dim=args.dim)
+        render_any(render_plans(args.image), audio=args.audio, duration=args.duration_seconds,
+                   width=args.width, height=args.height, color=args.color, icon=args.icon,
+                   topic=args.topic, seed=args.seed, out=args.out, variant=args.variant,
+                   dim=args.dim, image=args.image, depth=args.depth,
+                   intro=(args.intro_image, args.intro_seconds) if args.intro_image else None,
+                   montage=_montage_args(p, args))
     print(f"Wrote {args.out} ({args.duration_seconds:.0f}s, {args.width}x{args.height})")
 
 

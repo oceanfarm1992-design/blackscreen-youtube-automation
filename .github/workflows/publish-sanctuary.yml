@@ -30,9 +30,11 @@ name: daily-produce-sanctuary
 #   SANCTUARY_YT_REFRESH_TOKEN                (this channel's own authorisation of that client)
 
 on:
-  schedule:
-    - cron: "0 2 * * *"     # slot 0   02:00 UTC  feature -- feature days only (every 4 days)
-    - cron: "0 14 * * *"    # slot 1   14:00 UTC  short
+  # Scheduling moved to Modal (modal_app.py -> <channel>_slot0 / _slot1).
+  # Disabled during cutover; un-comment to roll back off Modal. See MODAL.md.
+  # schedule:
+  #   - cron: "0 2 * * *"     # slot 0   02:00 UTC  feature -- feature days only (every 4 days)
+  #   - cron: "0 14 * * *"    # slot 1   14:00 UTC  short
   workflow_dispatch:
     inputs:
       privacy:

@@ -62,8 +62,9 @@ def scheduled_uploads(T, days):
         if K.is_feature_day(T, d):
             theme, vol = K.feature_for(T, d)
             out.append((d, 0, theme["key"], "long", vol))
-        theme, vol = K.short_for(T, d)
-        out.append((d, 1, theme["key"], "short", vol))
+        if K.is_short_day(T, d):
+            theme, vol = K.short_for(T, d)
+            out.append((d, 1, theme["key"], "short", vol))
     return out
 
 
@@ -80,18 +81,43 @@ def test_two_years_of_uploads_are_all_unique(folder):
 
 
 @pytest.mark.parametrize("folder", ALL)
-def test_one_short_daily_and_a_feature_every_4_days(folder):
+def test_november_daily_cadence_is_unchanged(folder):
+    """Before WEEKLY_START: a Short every day, a feature every 4 days."""
     T = THEMES[folder]
-    ups = scheduled_uploads(T, 120)
+    days = (K.WEEKLY_START - K.RULES_START).days
+    ups = scheduled_uploads(T, days)
     shorts = [u for u in ups if u[3] == "short"]
     features = [u for u in ups if u[3] == "long"]
-    assert len(shorts) == 120 and len({u[0] for u in shorts}) == 120
-    gaps = {(b[0] - a[0]).days for a, b in zip(features, features[1:])}
-    assert gaps == {4} and len(features) == 30
-    # every theme gets both formats within a full rotation
+    assert len(shorts) == days
+    assert {(b[0] - a[0]).days for a, b in zip(features, features[1:])} == {4}
+
+
+@pytest.mark.parametrize("folder", ALL)
+def test_weekly_long_and_a_short_every_two_days(folder):
+    """From WEEKLY_START: one feature a week, Shorts 2/4/6 days after it, never
+    on the feature's day; themes still cycle through the whole rotation."""
+    T = THEMES[folder]
+    start = (K.WEEKLY_START - K.RULES_START).days
+    weeks = 30
+    ups = [u for u in scheduled_uploads(T, start + 7 * weeks) if u[0] >= K.WEEKLY_START]
+    shorts = [u for u in ups if u[3] == "short"]
+    features = [u for u in ups if u[3] == "long"]
+    assert len(features) == weeks and len(shorts) == 3 * weeks
+    assert {(b[0] - a[0]).days for a, b in zip(features, features[1:])} == {7}
+    assert {(b[0] - a[0]).days for a, b in zip(shorts, shorts[1:])} <= {2, 3}
+    assert not ({u[0] for u in shorts} & {u[0] for u in features})  # never the same day
     L = len(T.THEMES)
     assert {u[2] for u in shorts[:L]} == {t["key"] for t in T.THEMES}
-    assert {u[2] for u in scheduled_uploads(T, 4 * L) if u[3] == "long"} == {t["key"] for t in T.THEMES}
+    assert {u[2] for u in features[:L]} == {t["key"] for t in T.THEMES}
+
+
+def test_each_weekday_carries_one_channels_long_video():
+    first = {}
+    for folder in ALL:
+        T = THEMES[folder]
+        d = K.next_feature_day(T, K.WEEKLY_START)
+        first[folder] = (d - K.WEEKLY_START).days
+    assert sorted(first.values()) == list(range(7))
 
 
 @pytest.mark.parametrize("folder", ALL)
@@ -849,3 +875,711 @@ def test_sign_in_check_spots_the_wrong_channel(monkeypatch):
     assert C.check("MANOR_YT", "Moss & Manor")[0] == "OK"
     monkeypatch.delenv("MANOR_YT_REFRESH_TOKEN")
     assert C.check("MANOR_YT", "Moss & Manor")[0] == "MISSING"
+
+
+# --------------------------------------------------------------------------- #
+# imagee: optional AI pictures, animated (scripts/imagee_client.py)
+
+import imagee_client as I  # noqa: E402
+
+
+def test_imagee_is_off_unless_the_app_is_named(tmp_path):
+    out = str(tmp_path / "s.png")
+    assert not I.enabled({})
+    assert I.generate_scene("x", 64, 64, 1, out, env={}) is None
+    assert not os.path.exists(out)
+
+
+def test_imagee_scene_is_written_at_the_asked_size(tmp_path, monkeypatch):
+    import io
+
+    from PIL import Image
+    buf = io.BytesIO()
+    Image.new("RGB", (64, 36)).save(buf, "PNG")
+    calls = []
+
+    def fake(app, prompt, w, h, seed):
+        calls.append((app, w, h))
+        return {"manifest": [{"file": "a.png"}], "files": {"a.png": buf.getvalue()}}
+    monkeypatch.setattr(I, "_call_imagee", fake)
+    out = str(tmp_path / "s.png")
+    assert I.generate_scene("x", 64, 36, 2 ** 50, out, env={"IMAGEE_APP": "imagee"}) == out
+    assert calls == [("imagee", 64, 36)]
+    assert Image.open(out).size == (64, 36)
+
+
+@pytest.mark.parametrize("answer", ["boom", "wrong size"])
+def test_imagee_failure_never_blocks_the_video(tmp_path, monkeypatch, answer):
+    import io
+
+    from PIL import Image
+
+    def fake(*_):
+        if answer == "boom":
+            raise ConnectionError("modal unreachable")
+        buf = io.BytesIO()
+        Image.new("RGB", (10, 10)).save(buf, "PNG")
+        return {"manifest": [{"file": "a.png"}], "files": {"a.png": buf.getvalue()}}
+    monkeypatch.setattr(I, "_call_imagee", fake)
+    out = str(tmp_path / "s.png")
+    assert I.generate_scene("x", 64, 36, 1, out, env={"IMAGEE_APP": "imagee"}) is None
+    assert not os.path.exists(out)
+
+
+def test_scene_prompt_carries_theme_and_topic():
+    p = I.scene_prompt("Candlelit Study", "fire")
+    assert p.startswith("Candlelit Study, ") and "candlelight" in p
+    assert I.scene_prompt("X", "unknown-topic") == I.scene_prompt("X", "neutral")
+
+
+def test_picture_frames_skip_the_cloud_colour_grade():
+    from make_animated_video import build_ffmpeg_command
+    cloud = build_ffmpeg_command("a.wav", 60, 1920, 1080, "o.mp4", 800, 450, "i.png")
+    pic = build_ffmpeg_command("a.wav", 60, 1920, 1080, "o.mp4", 960, 540, "i.png",
+                               image_mode=True)
+    g_cloud, g_pic = (c[c.index("-filter_complex") + 1] for c in (cloud, pic))
+    assert "eq=saturation" in g_cloud and "eq=" not in g_pic
+    assert "vignette" in g_pic and "scale=1920:1080" in g_pic
+
+
+def _scene_files(tmp_path, w=96, h=54):
+    """A small synthetic 'picture' (sky over a bright horizon) + its depth map."""
+    from PIL import Image
+    y = np.linspace(0, 1, h)[:, None, None]
+    x = np.linspace(0, 1, w)[None, :, None]
+    rgb = np.clip(np.concatenate([40 + 120 * x + 0 * y, 50 + 60 * y + 0 * x,
+                                  90 + 100 * (1 - y) + 0 * x], axis=2), 0, 255)
+    rgb[h // 2 - 2:h // 2 + 2, w // 3:w // 2] = 250  # a light to flicker
+    pic, depth = tmp_path / "pic.png", tmp_path / "depth.png"
+    Image.fromarray(rgb.astype(np.uint8)).save(pic)
+    Image.fromarray((np.repeat(y[:, :, 0], w, axis=1) * 255).astype(np.uint8)).save(depth)
+    return str(pic), str(depth)
+
+
+@pytest.mark.parametrize("topic", sorted(TOPIC_PROFILES))
+def test_picture_animation_moves_and_loops_seamlessly(tmp_path, topic):
+    from image_animation import image_frame_maker
+    pic, depth = _scene_files(tmp_path)
+    n, frame, look = image_frame_maker(pic, depth, 20, 96, 54, 7, topic, periodic=True)
+    assert look["mode"] == "image" and look["depth"]
+    f0, mid = frame(0), frame(n // 3)
+    assert f0.shape == (54, 96, 3) and f0.dtype == np.uint8
+    assert np.abs(f0.astype(int) - mid.astype(int)).mean() > 0.5  # the picture moves
+    assert np.abs(f0.astype(int) - frame(n).astype(int)).max() <= 1  # loops with no jump
+
+
+def test_picture_animation_differs_per_seed_and_works_without_depth(tmp_path):
+    from image_animation import image_frame_maker
+    pic, depth = _scene_files(tmp_path)
+    a = image_frame_maker(pic, depth, 10, 96, 54, 1, "wind")[1](60)
+    b = image_frame_maker(pic, depth, 10, 96, 54, 2, "wind")[1](60)
+    assert np.abs(a.astype(int) - b.astype(int)).mean() > 0.5
+    n, frame, look = image_frame_maker(pic, None, 10, 96, 54, 1, "wind")
+    assert not look["depth"] and frame(30).shape == (54, 96, 3)
+    dim = image_frame_maker(pic, depth, 10, 96, 54, 1, "wind", dim=0.45)[1](60)
+    assert dim.mean() < a.mean() * 0.6
+
+
+def test_depth_map_is_fetched_for_the_scene(tmp_path, monkeypatch):
+    import io
+
+    from PIL import Image
+    pic, _ = _scene_files(tmp_path)
+    buf = io.BytesIO()
+    Image.new("L", (96, 54), 128).save(buf, "PNG")
+    monkeypatch.setattr(I, "_call_depth", lambda app, png: buf.getvalue())
+    out = str(tmp_path / "d.png")
+    assert I.generate_depth(pic, out, env={"IMAGEE_APP": "imagee"}) == out
+    assert I.generate_depth(pic, out, env={}) is None
+    bad = io.BytesIO()
+    Image.new("L", (10, 10)).save(bad, "PNG")
+    monkeypatch.setattr(I, "_call_depth", lambda app, png: bad.getvalue())
+    assert I.generate_depth(pic, out, env={"IMAGEE_APP": "imagee"}) is None
+
+
+def test_picture_args_only_animate_a_real_scene():
+    assert K.picture_args(None, None) == []
+    assert K.picture_args(None, "d.png") == []
+    assert K.picture_args("s.png", None) == ["--image", "s.png"]
+    assert K.picture_args("s.png", "d.png") == ["--image", "s.png", "--depth", "d.png"]
+
+
+@pytest.mark.parametrize("folder", ALL)
+def test_ai_picture_is_disclosed(folder):
+    T = THEMES[folder]
+    assert K.AI_VISUALS_LINE not in K.footer(T)
+    assert K.footer(T, None, True).endswith(K.AI_VISUALS_LINE)
+    both = K.footer(T, "nature ambience", True)
+    assert "ACE-Step" in both and K.AI_VISUALS_LINE in both
+
+
+def test_thumbnail_uses_the_scene_behind_the_headline(tmp_path):
+    try:
+        K.load_font(40)
+    except RuntimeError:
+        pytest.skip("no TrueType font installed")
+    from PIL import Image, ImageChops
+    T = THEMES["horizon"]
+    style = load("horizon", "make_thumbnails").STYLE
+    key = next(k for k in style["headlines"] if k not in style.get("hand_made", ()))
+    scene = str(tmp_path / "scene.png")
+    Image.new("RGB", (1920, 1080), (40, 120, 200)).save(scene)
+    a = K.render_thumbnail(T, style, key, str(tmp_path / "a.png"), seed=5, volume=2)
+    b = K.render_thumbnail(T, style, key, str(tmp_path / "b.png"), seed=5, volume=2, scene=scene)
+    assert Image.open(b).size == (1280, 720)
+    assert ImageChops.difference(Image.open(a).convert("RGB"),
+                                 Image.open(b).convert("RGB")).getbbox() is not None
+
+
+# --------------------------------------------------------------------------- #
+# AI music library (scripts/music_library.py, scripts/library_audio.py)
+
+import music_library as ML  # noqa: E402
+
+
+def _tone(seconds, sr=8000, hz=220.0, channels=2):
+    t = np.arange(int(seconds * sr)) / sr
+    x = 0.3 * np.sin(2 * np.pi * hz * t)[:, None]
+    return np.repeat(x, channels, axis=1).astype(np.float32)
+
+
+def test_library_picks_walk_the_tracks_by_volume():
+    tracks = [f"{i:03d}.flac" for i in range(1, 6)]
+    assert [ML.pick_track(tracks, v) for v in (1, 2, 5, 6)] == [
+        "001.flac", "002.flac", "005.flac", "001.flac"]
+    assert ML.pick_track([], 3) is None
+    assert ML.pick_tracks(tracks, 3, volume=5) == ["005.flac", "001.flac", "002.flac"]
+    assert ML.pick_tracks(tracks, 9, volume=1) == tracks  # never more than exist
+    assert ML.track_seed("aether", "void_drone", 1) == ML.track_seed("aether", "void_drone", 1)
+    assert ML.track_seed("aether", "void_drone", 1) != ML.track_seed("aether", "void_drone", 2)
+    assert ML.track_name(7) == "007"
+
+
+def test_seamless_chain_has_exact_length_and_no_seam():
+    sr = 8000
+    clips = [_tone(20, sr, 220), _tone(25, sr, 330), _tone(18, sr, 275)]
+    loop = ML.seamless_chain(clips, sr, 61.5, crossfade=2.0)
+    assert loop.shape == (int(61.5 * sr), 2)
+    step = np.abs(np.diff(loop[:, 0])).max()
+    wrap = abs(float(loop[0, 0] - loop[-1, 0]))
+    assert wrap <= step * 1.5  # the end runs into the start like any other sample
+
+
+def test_short_window_is_deterministic_and_exact():
+    x = _tone(120)
+    a, b = ML.short_window(x, 8000, 59, 123), ML.short_window(x, 8000, 59, 123)
+    assert len(a) == 59 * 8000 and np.array_equal(a, b)
+    assert len(ML.short_window(_tone(30), 8000, 59, 1)) == 30 * 8000
+
+
+def test_library_audio_mixes_a_short_and_a_seamless_long(tmp_path):
+    import subprocess
+
+    import soundfile as sf
+    sr = 8000
+    for i, hz in enumerate((220, 330, 247), 1):
+        sf.write(tmp_path / f"{i:03d}.flac", _tone(40, sr, hz), sr, format="FLAC")
+    tracks = [str(tmp_path / f"{i:03d}.flac") for i in (1, 2, 3)]
+    script = os.path.join(SCRIPTS, "library_audio.py")
+    short = tmp_path / "short.wav"
+    subprocess.run([sys.executable, script, "--mode", "short", "--tracks", tracks[0],
+                    "--seconds", "20", "--seed", "5", "--out", str(short)], check=True)
+    x, xsr = sf.read(short)
+    assert xsr == sr and abs(len(x) / sr - 20) < 0.01
+    under = tmp_path / "under.wav"
+    sf.write(under, _tone(90, sr, 110), sr)
+    long = tmp_path / "long.wav"
+    subprocess.run([sys.executable, script, "--mode", "long", "--tracks", *tracks,
+                    "--seed", "5", "--under", str(under), "--loop", "--out", str(long)], check=True)
+    y, ysr = sf.read(long)
+    assert ysr == sr and len(y) == 90 * sr
+    assert abs(float(np.max(np.abs(y))) - 0.9) < 0.01  # normalised, no fades on a loop
+    bad = subprocess.run([sys.executable, script, "--mode", "long", "--tracks", tracks[0],
+                          "--seed", "1", "--out", str(long)])
+    assert bad.returncode != 0  # no --under
+
+
+def test_library_tracks_need_the_mounted_library(tmp_path, monkeypatch):
+    T = THEMES["hearth"]
+    key = T.THEMES[0]["key"]
+    ch = K.Channel(T)
+    monkeypatch.delenv(ML.LIBRARY_ENV, raising=False)
+    assert K.library_tracks(ch, T.THEMES[0], "short") == []
+    d = tmp_path / "hearth" / key
+    d.mkdir(parents=True)
+    for n in ("002", "001"):
+        (d / f"{n}.flac").write_bytes(b"x")
+    (d / "001.json").write_text("{}")
+    monkeypatch.setenv(ML.LIBRARY_ENV, str(tmp_path))
+    got = K.library_tracks(ch, T.THEMES[0], "long")
+    assert [os.path.basename(p) for p in got] == ["001.flac", "002.flac"]
+    monkeypatch.setattr(T, "LIBRARY_FORMATS", ("short",), raising=False)
+    assert K.library_tracks(ch, T.THEMES[0], "long") == []
+
+
+def test_music_library_plan_spreads_over_themes_and_continues_numbering():
+    pytest.importorskip("modal")
+    from collections import Counter
+    spec = importlib.util.spec_from_file_location("mla", os.path.join(ROOT, "music_library_app.py"))
+    app = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(app)
+    have = Counter({"aether/void_drone": 3})
+    jobs, n_themes = app.plan_jobs(n_themes_total := 94 + 5, 120, have)
+    assert n_themes == 94 and len(jobs) == n_themes_total
+    paths = [j["path"] for j in jobs]
+    assert len(set(p.rsplit("/", 1)[0] for p in paths)) == 94  # every theme got one
+    assert "aether/void_drone/004" in paths  # numbering continues after 003
+    req = jobs[0]["request"]
+    assert req["synth_model"] == ML.LIBRARY_MODEL and req["duration"] == 120
+
+
+# --------------------------------------------------------------------------- #
+# GPU drawing of the picture animation (scripts/image_animation_gpu.py)
+
+def test_torch_animator_matches_the_opencv_frames(tmp_path):
+    pytest.importorskip("torch")
+    from image_animation import image_frame_maker
+    pic, depth = _scene_files(tmp_path)
+    for topic in ("water", "fire", "void"):
+        n, cpu, _ = image_frame_maker(pic, depth, 12, 96, 54, 3, topic, periodic=True)
+        _, tor, look = image_frame_maker(pic, depth, 12, 96, 54, 3, topic, periodic=True,
+                                         device="cpu")
+        assert look["device"] == "cpu"
+        for i in (0, 41, 150, n):
+            diff = np.abs(cpu(i).astype(int) - tor(i).astype(int))
+            assert diff.max() <= 6 and diff.mean() < 1.0  # interpolation rounding only
+
+
+def test_render_plans_fall_back_to_cpu(monkeypatch):
+    import make_animated_video as M
+    monkeypatch.delenv("ANIMATION_DEVICE", raising=False)
+    assert M.render_plans("pic.png") == [(None, "x264")]
+    monkeypatch.setenv("ANIMATION_DEVICE", "cuda")
+    import image_animation_gpu as G
+    monkeypatch.setattr(G, "cuda_ready", lambda: False)
+    assert M.render_plans("pic.png") == [(None, "x264")]
+    monkeypatch.setattr(G, "cuda_ready", lambda: True)
+    monkeypatch.setattr(M, "nvenc_available", lambda: True)
+    assert M.render_plans("pic.png") == [("cuda", "nvenc"), ("cuda", "x264"), (None, "x264")]
+    assert M.render_plans(None) == [(None, "x264")]  # the cloud never goes to the GPU
+
+
+def test_render_any_tries_the_next_plan(monkeypatch):
+    import make_animated_video as M
+    calls = []
+
+    def fake_render(device=None, encoder="x264", **kw):
+        calls.append((device, encoder))
+        if device == "cuda":
+            raise RuntimeError("CUDA error: out of memory")
+    monkeypatch.setattr(M, "render", fake_render)
+    assert M.render_any([("cuda", "nvenc"), (None, "x264")], out="o.mp4") == (None, "x264")
+    assert calls == [("cuda", "nvenc"), (None, "x264")]
+    monkeypatch.setattr(M, "render", lambda **kw: (_ for _ in ()).throw(OSError("disk")))
+    with pytest.raises(OSError):
+        M.render_any([(None, "x264")], out="o.mp4")
+
+
+def test_encoder_args_are_used():
+    from make_animated_video import build_ffmpeg_command
+    cmd = build_ffmpeg_command("a.wav", 60, 1920, 1080, "o.mp4", 1920, 1080, "i.png",
+                               image_mode=True, encoder="nvenc")
+    assert "h264_nvenc" in cmd and "libx264" not in cmd
+    assert "libx264" in build_ffmpeg_command(None, 60, 1920, 1080, "o.mp4", 960, 540, "i.png")
+
+
+# --------------------------------------------------------------------------- #
+# Picture bank (scripts/picture_bank.py): monthly FLUX batch, one per upload
+
+import picture_bank as PB  # noqa: E402
+
+
+def test_consecutive_uploads_of_a_theme_get_different_prompts():
+    theme = THEMES["hearth"].THEMES[0]
+    prompts = [PB.prompt_for(theme, "warm candlelight", vol, 17) for vol in range(1, 30)]
+    assert len(set(prompts)) == len(prompts)
+    a, b = prompts[0].split(", "), prompts[1].split(", ")
+    changed = sum(x != y for x, y in zip(a, b))
+    assert changed >= 5  # view, time, weather, light, palette all move
+    assert prompts[0].startswith(f"a peaceful scene of {PB.scene_subject(theme)}")
+    assert "without any text" in prompts[0]
+
+
+def test_upcoming_lists_every_scheduled_upload():
+    channels = {f: THEMES[f] for f in ALL}
+    jobs = [j for j in PB.upcoming(channels, K.WEEKLY_START, 14) if j["part"] == 1]  # uploads
+    longs = [j for j in jobs if j["fmt"] == "long"]
+    shorts = [j for j in jobs if j["fmt"] == "short"]
+    assert len(longs) == 14 and len(shorts) == 7 * 6  # 7 channels x (2 longs, 6 Shorts)
+    for f in ALL:
+        assert {j["day"] for j in longs if j["slug"] == f}.isdisjoint(
+            {j["day"] for j in shorts if j["slug"] == f})
+
+
+def test_quality_check_rejects_dark_flat_and_blurry():
+    rng = np.random.default_rng(0)
+    good = (rng.random((270, 480, 3)) * 200 + 20).astype(np.uint8)
+    assert PB.quality_problems(good) == []
+    assert any("dark" in p for p in PB.quality_problems(np.full((270, 480, 3), 3, np.uint8)))
+    assert any("washed" in p for p in PB.quality_problems(np.full((270, 480, 3), 250, np.uint8)))
+    flat = np.full((270, 480, 3), 90, np.uint8)
+    assert any("flat" in p for p in PB.quality_problems(flat))
+
+
+def test_fingerprint_spots_near_duplicates():
+    rng = np.random.default_rng(1)
+    a = (rng.random((108, 192, 3)) * 255).astype(np.uint8)
+    b = np.clip(a.astype(int) + 6, 0, 255).astype(np.uint8)  # same picture, a bit brighter
+    c = (rng.random((108, 192, 3)) * 255).astype(np.uint8)
+    fa, fb, fc = PB.fingerprint(a), PB.fingerprint(b), PB.fingerprint(c)
+    assert PB.too_similar(fb, [fa]) and not PB.too_similar(fc, [fa])
+
+
+def test_scheduled_upload_takes_its_bank_picture(tmp_path, monkeypatch):
+    from PIL import Image
+    day = K.WEEKLY_START
+    base = tmp_path / "hearth"
+    base.mkdir()
+    Image.new("RGB", (64, 36), (20, 40, 80)).save(base / f"{day.isoformat()}_long.png")
+    Image.new("L", (64, 36), 128).save(base / f"{day.isoformat()}_long_depth.png")
+    (base / f"{day.isoformat()}_long.json").write_text('{"model": "FLUX.1 [schnell]"}')
+    monkeypatch.setenv(PB.BANK_ENV, str(tmp_path))
+    monkeypatch.delenv("IMAGEE_APP", raising=False)
+    stem = str(tmp_path / "out_long")
+    scene, depth, model = K.make_scene("X", "fire", 64, 36, 1, stem, ("hearth", day, "long"))
+    assert model == "FLUX.1 [schnell]" and os.path.isfile(scene) and os.path.isfile(depth)
+    # a day with no bank picture and imagee off: nothing (the cloud is used)
+    assert K.make_scene("X", "fire", 64, 36, 1, stem, ("hearth", day, "short")) == (None, None, None)
+    assert "FLUX.1 [schnell]" in K.footer(THEMES["hearth"], None, "FLUX.1 [schnell]")
+
+
+def test_picture_prompts_never_carry_titles_flux_would_write_as_text():
+    assert PB.scene_subject({"name": "528 Hz Sleep Music"}) is None
+    assert PB.scene_subject({"name": "Waterfall Music"}) == "waterfall"
+    assert PB.scene_subject({"name": "Overpass at 3AM"}) == "overpass"
+    assert PB.scene_subject({"name": "Sleeper Drift"}) == "sleeper drift"
+    assert PB.scene_subject({"name": "Soft Rain & Water Drops"}) == "soft rain and water drops"
+    for folder in ALL:
+        for theme in THEMES[folder].THEMES:
+            p = PB.prompt_for(theme, "a calm scene", 3, 5)
+            head = p.split(", ")[0]
+            assert not re.search(r"\d|\bHz\b", head), (folder, head)
+            assert head == head.lower()  # no capitalised title for FLUX to letter
+
+
+def test_text_check_finds_nothing_in_a_blank_picture():
+    # [] both when Tesseract is missing (skips the check) and when it sees no text
+    assert PB.text_found(np.zeros((64, 64, 3), np.uint8)) == []
+
+
+# --------------------------------------------------------------------------- #
+# Proof-of-ownership audio watermark (scripts/watermark.py)
+
+import watermark as W  # noqa: E402
+
+
+def test_watermark_message_round_trips_and_rejects_others():
+    msg = W.payload("hearth", K.WEEKLY_START, "short", 9, 52791523862217511)
+    assert len(msg) == 32
+    info = W.decode(msg)
+    assert info == {"channel": "hearth", "day": K.WEEKLY_START.isoformat(), "format": "short",
+                    "volume": 9, "seed": 52791523862217511}
+    assert W.decode("0123456789abcdef0011223344556677") is None  # someone else's / noise
+    bad = msg[:-2] + ("00" if msg[-2:] != "00" else "01")
+    assert W.decode(bad) is None  # checksum
+    assert W.valid_key("a" * 32) and not W.valid_key("xyz") and not W.valid_key("")
+
+
+def test_loop_watermark_leaves_the_seam_untouched():
+    sr = 8000
+    t = np.arange(sr * 30) / sr
+    original = np.repeat((0.3 * np.sin(2 * np.pi * 110 * t))[:, None], 2, axis=1).astype(np.float32)
+    marked = original + 0.01
+    out = W._blend_edges(original, marked, sr)
+    edge = int(W.LOOP_EDGE_SECONDS * sr)
+    assert np.array_equal(out[:edge], original[:edge])
+    assert np.array_equal(out[-edge:], original[-edge:])
+    mid = len(out) // 2
+    assert np.allclose(out[mid], marked[mid])
+
+
+def test_watermark_never_blocks_an_upload(tmp_path):
+    import soundfile as sf
+    wav = tmp_path / "a.wav"
+    sf.write(wav, np.zeros((8000, 2), np.float32), 8000)
+    before = wav.read_bytes()
+    assert W.embed(str(wav), "hearth", K.WEEKLY_START, "short", 1, 1, env={}) is False
+    assert wav.read_bytes() == before
+
+
+def test_picture_prompts_avoid_words_that_draw_people():
+    for name in ("432 Hz Relaxing Music", "Romantic Love Music", "Sleeping Music",
+                 "528 741 963 Hz Body & Spirit", "Indian Sleep Music", "40 Hz Gamma Focus"):
+        assert PB.scene_subject({"name": name}) is None, name
+    assert PB.scene_subject({"name": "Sleeper Drift"}) == "sleeper drift"
+    assert PB.scene_subject({"name": "852 Hz Third Eye"}) is None
+
+
+def test_people_check_ignores_far_specks_and_other_objects():
+    size = (1920, 1080)
+    near = {"label": "person", "score": 0.8, "box": {"xmin": 100, "ymin": 100, "xmax": 400, "ymax": 900}}
+    speck = {"label": "person", "score": 0.9, "box": {"xmin": 10, "ymin": 10, "xmax": 20, "ymax": 30}}
+    unsure = dict(near, score=0.2)
+    lamp = dict(near, label="lamp")
+    assert PB.people_found([near], size) == [0.8]
+    assert PB.people_found([speck, unsure, lamp], size) == []
+
+
+def test_unverified_channels_open_with_their_thumbnail():
+    from make_animated_video import build_ffmpeg_command, prefinished_ffmpeg_command
+    for cmd in (build_ffmpeg_command("a.wav", 870, 1920, 1080, "o.mp4", 960, 540, "i.png",
+                                     image_mode=True, intro=("t.png", 3.0)),
+                prefinished_ffmpeg_command("a.wav", 870, 1920, 1080, "o.mp4", "nvenc",
+                                           intro=("t.png", 3.0))):
+        i = cmd.index("t.png")
+        assert cmd[i - 7:i] == ["-loop", "1", "-framerate", "18", "-t", "3", "-i"]
+        graph = cmd[cmd.index("-filter_complex") + 1]
+        assert "fade=t=out:st=2:d=1:alpha=1" in graph and "eof_action=pass" in graph
+        assert "[vout]" in cmd
+    assert "-filter_complex" not in prefinished_ffmpeg_command("a.wav", 9, 64, 36, "o", "x264")
+    assert {f for f in ALL if not K.is_verified(K.Channel(THEMES[f]))} == {
+        "sanctuary", "horizon", "manor", "resonance"}
+
+
+def test_shorts_get_a_cinematic_camera_and_both_paths_agree(tmp_path):
+    from image_animation import image_frame_maker
+    pic, depth = _scene_files(tmp_path)
+    n, calm, look_calm = image_frame_maker(pic, depth, 20, 54, 96, 5, "wind")
+    n, cine, look_cine = image_frame_maker(pic, depth, 20, 54, 96, 5, "wind", cinematic=True)
+    assert look_calm["camera"] == "calm" and look_cine["camera"] == "cinematic"
+    # the push-in + glide moves the picture much more over the clip than the calm drift
+    move = lambda f: np.abs(f(0).astype(int) - f(n - 1).astype(int)).mean()
+    assert move(cine) > move(calm)
+    # a looped segment never gets the one-way move (it must end where it began)
+    _, loop, look_loop = image_frame_maker(pic, depth, 20, 54, 96, 5, "wind", periodic=True,
+                                           cinematic=True)
+    assert look_loop["camera"] == "calm"
+    if importlib.util.find_spec("torch"):
+        _, tor, _ = image_frame_maker(pic, depth, 20, 54, 96, 5, "wind", cinematic=True,
+                                      device="cpu")
+        assert np.abs(cine(200).astype(int) - tor(200).astype(int)).mean() < 1.0
+
+
+# --------------------------------------------------------------------------- #
+# Montage Shorts: 4 bank pictures per Short, crossfaded
+
+def test_montage_splits_the_short_and_crossfades(tmp_path):
+    from image_animation import MONTAGE_CROSSFADE, montage_frame_maker
+    from make_animated_video import FPS
+    from PIL import Image
+    pics = []
+    for i, colour in enumerate(((200, 40, 40), (40, 200, 40), (40, 40, 200), (200, 200, 40))):
+        p, d = tmp_path / f"p{i}.png", tmp_path / f"d{i}.png"
+        Image.new("RGB", (54, 96), colour).save(p)
+        Image.new("L", (54, 96), 128).save(d)
+        pics.append((str(p), str(d)))
+    n, frame, look = montage_frame_maker(pics, 20, 54, 96, 7, "void", cinematic=True)
+    assert n == 20 * FPS and look["mode"] == "image-montage" and look["scenes"] == 4
+    mid = lambda i: frame(int((i * 5 + 2.5) * FPS)).astype(int).mean(axis=(0, 1))
+    reds, greens = mid(0), mid(1)
+    assert reds[0] > reds[1] and greens[1] > greens[0]  # scene 1 red, scene 2 green
+    edge = frame(int(5 * FPS)).astype(int).mean(axis=(0, 1))  # mid-crossfade 1 -> 2
+    assert abs(edge[0] - edge[1]) < abs(reds[0] - reds[1])
+    assert MONTAGE_CROSSFADE > 0
+
+
+def test_bank_lists_four_pictures_per_short_and_one_per_long():
+    jobs = PB.upcoming({"hearth": THEMES["hearth"]}, K.WEEKLY_START, 7)
+    shorts = [j for j in jobs if j["fmt"] == "short"]
+    longs = [j for j in jobs if j["fmt"] == "long"]
+    assert sorted({j["part"] for j in shorts}) == [1, 2, 3, 4] and len(shorts) == 3 * 4
+    assert [j["part"] for j in longs] == [1]
+    assert PB.stem("/b", "hearth", K.WEEKLY_START, "short", 3).endswith("_short_p3")
+    assert PB.prompt_number(9, 1) == 9 and len({PB.prompt_number(9, p) for p in (1, 2, 3, 4)}) == 4
+
+
+def test_montage_flags_come_from_the_bank(tmp_path, monkeypatch):
+    from PIL import Image
+    day = K.WEEKLY_START
+    base = tmp_path / "hearth"
+    base.mkdir()
+    for suffix in ("", "_p2", "_p3"):
+        Image.new("RGB", (8, 8)).save(base / f"{day.isoformat()}_short{suffix}.png")
+        Image.new("L", (8, 8)).save(base / f"{day.isoformat()}_short{suffix}_depth.png")
+    monkeypatch.setenv(PB.BANK_ENV, str(tmp_path))
+    stem = str(tmp_path / "up")
+    args = K.montage_args(("hearth", day, "short"), stem, "scene.png")
+    assert args == ["--montage", f"{stem}_scene2.png,{stem}_depth2.png",
+                    "--montage", f"{stem}_scene3.png,{stem}_depth3.png"]
+    assert K.montage_args(("hearth", day, "long"), stem, "scene.png") == []
+    assert K.montage_args(("hearth", day, "short"), stem, None) == []
+
+
+def test_montage_skips_parts_kept_despite_problems(tmp_path):
+    from PIL import Image
+    day = K.WEEKLY_START
+    base = tmp_path / "sanctuary"
+    base.mkdir()
+    for suffix, problems in (("_p2", []), ("_p3", ["too dark (mean 0.005)"]), ("_p4", [])):
+        Image.new("RGB", (8, 8)).save(base / f"{day.isoformat()}_short{suffix}.png")
+        (base / f"{day.isoformat()}_short{suffix}.json").write_text(
+            '{"problems": %s}' % str(problems).replace("'", '"'))
+    parts = PB.lookup_parts(str(tmp_path), "sanctuary", day, "short")
+    assert [os.path.basename(p) for p, _ in parts] == [
+        f"{day.isoformat()}_short_p2.png", f"{day.isoformat()}_short_p4.png"]
+
+
+def test_shorts_render_full_size_at_30fps_with_the_hq_encoder(tmp_path, monkeypatch):
+    import subprocess as sp
+
+    import make_animated_video as M
+    import soundfile as sf
+    from PIL import Image
+    pic = tmp_path / "pic.png"
+    Image.new("RGB", (64, 112), (30, 60, 120)).save(pic)
+    wav = tmp_path / "a.wav"
+    sf.write(wav, np.zeros((8000, 2), np.float32), 8000)
+    seen = {}
+    real_popen = sp.Popen
+
+    def spy(cmd, *a, **k):
+        seen["cmd"] = cmd
+        return real_popen(cmd, *a, **k)
+    monkeypatch.setattr(M.subprocess, "Popen", spy)
+    out = tmp_path / "short.mp4"
+    M.render(str(wav), 1.0, 64, 112, "4aa3ff", str(pic), "void", 1, str(out), image=str(pic))
+    cmd = seen["cmd"]
+    assert cmd[cmd.index("-s") + 1] == "64x112"  # drawn at full size, not half
+    assert cmd[cmd.index("-r") + 1] == str(M.SHORT_FPS) == "30"
+    assert "-crf" in cmd and cmd[cmd.index("-crf") + 1] == "19"
+    rate = sp.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                   "stream=r_frame_rate", "-of", "csv=p=0", str(out)],
+                  capture_output=True, text=True).stdout.strip()
+    assert rate == "30/1"
+
+
+# --------------------------------------------------------------------------- #
+# Facebook Page cross-posting (scripts/facebook_upload.py)
+
+import facebook_upload as FB  # noqa: E402
+
+
+class _FakeResp:
+    def __init__(self, data, status=200):
+        self._data, self.status_code = data, status
+
+    def json(self):
+        return self._data
+
+
+class _FakeRequests:
+    """Records calls; answers like the Graph API's Reels / chunked-video flows."""
+
+    def __init__(self, size):
+        self.calls, self.size = [], size
+
+    def get(self, url, params=None, timeout=None):
+        self.calls.append(("GET", url, params))
+        return _FakeResp({"access_token": "PAGE-TOKEN"})
+
+    def post(self, url, data=None, files=None, headers=None, timeout=None):
+        if hasattr(data, "read"):
+            data = {"<file>": len(data.read())}
+        self.calls.append(("POST", url, dict(data or {}), headers))
+        phase = (data or {}).get("upload_phase")
+        if url.endswith("/video_reels") and phase == "start":
+            return _FakeResp({"video_id": "R1", "upload_url": "https://rupload/R1"})
+        if url.endswith("/videos") and phase == "start":
+            return _FakeResp({"upload_session_id": "S", "video_id": "V1",
+                              "start_offset": "0", "end_offset": str(self.size // 2)})
+        if url.endswith("/videos") and phase == "transfer":
+            # first chunk asks for the rest; the second says the upload is complete
+            nxt = self.size if int(data["start_offset"]) > 0 else self.size // 2
+            return _FakeResp({"start_offset": str(nxt), "end_offset": str(self.size)})
+        return _FakeResp({"success": True})
+
+
+def test_facebook_reel_and_long_video_flows(tmp_path, monkeypatch):
+    import sys as _sys
+    video = tmp_path / "v.mp4"
+    video.write_bytes(b"x" * 1000)
+    env = {FB.TOKEN_ENV: "SYS", "FB_PAGE_ID_HEATH_QUILL": "123"}
+    meta = {"title": "Candlelit Study Vol. 3 #shorts", "description": "Calm. #shorts"}
+    fake = _FakeRequests(1000)
+    monkeypatch.setitem(_sys.modules, "requests", fake)
+    status = FB.publish("hearth", {"format": "short", "qc": {"duration_sec": 59}}, meta,
+                        str(video), env)
+    assert status == "reel R1"
+    finish = [c for c in fake.calls if c[0] == "POST" and c[2].get("upload_phase") == "finish"][0]
+    assert finish[2]["video_state"] == "PUBLISHED" and "#shorts" not in finish[2]["description"]
+    assert finish[2]["access_token"] == "PAGE-TOKEN"  # the Page's token, not the system one
+    fake = _FakeRequests(1000)
+    monkeypatch.setitem(_sys.modules, "requests", fake)
+    long_meta = {"title": "Candlelit Study 3 Hours", "description": "Long."}
+    status = FB.publish("hearth", {"format": "long", "qc": {"duration_sec": 3 * 3600}},
+                        long_meta, str(video), env)
+    assert status == "video V1"
+    assert [c[2].get("upload_phase") for c in fake.calls if c[0] == "POST"][0] == "start"
+
+
+def test_facebook_skips_what_it_should_and_never_raises(tmp_path, monkeypatch):
+    import sys as _sys
+    env = {FB.TOKEN_ENV: "SYS", "FB_PAGE_ID_MOSS": "9"}
+    long10 = {"format": "long", "qc": {"duration_sec": 10 * 3600}}
+    assert FB.publish("scripts", long10, {}, "v", env) == "no Facebook Page for this channel"
+    assert FB.publish("sanctuary", long10, {}, "v", env) == "no Facebook Page for this channel"
+    assert "over Facebook's 4 h limit" in FB.publish("manor", long10, {}, "v", env)
+    assert FB.publish("manor", long10, {}, "v", {"FB_PAGE_ID_MOSS": "9"}).startswith("skipped")
+
+    class Broken:
+        def get(self, *a, **k):
+            return _FakeResp({"error": {"message": "token revoked"}}, 400)
+    monkeypatch.setitem(_sys.modules, "requests", Broken())
+    short = {"format": "short", "qc": {"duration_sec": 59}}
+    assert FB.publish("manor", short, {"title": "t"}, "v", env).startswith("failed")
+
+
+# --------------------------------------------------------------------------- #
+# Daily Facebook photos (scripts/facebook_photos.py)
+
+import facebook_photos as FP  # noqa: E402
+
+
+def test_daily_photo_picks_a_different_bank_picture_every_day(tmp_path):
+    from PIL import Image
+    T = THEMES["hearth"]
+    start = K.next_feature_day(T, K.WEEKLY_START)
+    d = tmp_path / "hearth"
+    d.mkdir()
+    for i in range(-7, 7):  # the week before too: a quiet day looks back to its last Short
+        day = start + timedelta(days=i)
+        for fmt, parts in (("long", 1), ("short", 4)):
+            for part in range(1, parts + 1):
+                base = PB.stem(str(tmp_path), "hearth", day, fmt, part)
+                Image.new("RGB", (16, 16)).save(base + ".png")
+    picks = [FP.photo_for(str(tmp_path), K, T, "hearth", start + timedelta(days=i))
+             for i in range(7)]
+    names = [os.path.basename(p[0]) for p in picks]
+    assert all(picks) and len(set(names)) == 7  # one distinct picture each day
+    assert names[0].endswith("_long.png")  # the long video's day
+    assert names[1].endswith("_short_p4.png")  # quiet day after it: a Short's scene 4
+
+
+def test_photo_caption_has_safe_hashtags_and_the_ai_note():
+    for folder in ALL:
+        T = THEMES[folder]
+        for theme in T.THEMES:
+            text = FP.caption(T, theme, {"model": "FLUX.1 [schnell]"})
+            tags = [w for w in text.split() if w.startswith("#")]
+            assert 3 <= len(tags) <= 11 and tags[-1] == "#AIart"
+            assert not FP.BANNED.search(" ".join(tags))
+            assert "AI-generated scene" in text and T.BRAND_NAME in text
+
+
+def test_photo_is_edge_trimmed_jpeg(tmp_path):
+    from PIL import Image
+    p = tmp_path / "p.png"
+    Image.new("RGB", (1000, 500), (10, 20, 30)).save(p)
+    import io as _io
+    im = Image.open(_io.BytesIO(FP.jpeg_bytes(str(p))))
+    assert im.format == "JPEG" and im.size == (920, 460)
