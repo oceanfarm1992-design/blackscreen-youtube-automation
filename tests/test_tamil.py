@@ -100,6 +100,17 @@ def test_voice_track_places_each_line_at_its_start():
     assert track[int(spans[0][0] * sr)] == 1
 
 
+def test_music_is_levelled_audibly_under_the_voice():
+    # The first Short's music was ~30 dB under the voice (inaudible): both
+    # stems are now levelled, music 8-14 dB under the voice, ducked gently.
+    assert 8 <= R.VOICE_LUFS - R.MUSIC_LUFS <= 14
+    assert R.DUCK_RATIO <= 3
+    graph = R.audio_graph(30.0, True)
+    assert f"loudnorm=I={R.MUSIC_LUFS}" in graph and f"loudnorm=I={R.VOICE_LUFS}" in graph
+    assert graph.endswith("[a]") and "I=-14" in graph
+    assert "[2:a]" not in R.audio_graph(30.0, False)
+
+
 def test_approved_scripts_end_with_the_channel_sign_off():
     with open(os.path.join(REPO, "tamil_motivation", "scripts.json"), encoding="utf-8") as fh:
         scripts = json.load(fh)

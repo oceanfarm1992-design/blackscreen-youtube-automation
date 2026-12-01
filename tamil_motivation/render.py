@@ -29,7 +29,11 @@ BG_DIM = 0.55
 RAYS_ALPHA, RAYS_SIZE = 0.20, 1300
 SPARKLES = 36
 BAR_Y, BAR_MARGIN, BAR_GAP, BAR_H = 1690, 150, 14, 8
-MUSIC_GAIN = 0.22
+# Audio: both stems are levelled first, so every track sits the same way under
+# the voice. Music ~11 dB under the voice, ducked gently (~3-4 dB) while
+# speaking, back up in the pauses; the mix is then brought to -14 LUFS.
+VOICE_LUFS, MUSIC_LUFS, FINAL_LUFS = -16, -27, -14
+DUCK_THRESHOLD, DUCK_RATIO = 0.05, 2.5
 BRAND = "உங்கள் இலக்கை நோக்கி"
 ACCENTS = [(255, 196, 70), (255, 105, 130), (180, 130, 255), (80, 220, 190),
            (100, 175, 255), (255, 150, 70)]
@@ -227,6 +231,25 @@ def voice_track(takes: list, spans: list, D: float, sr: int) -> np.ndarray:
     return track
 
 
+def _level(lufs: float, peak: float = -2.0) -> str:
+    """loudnorm to a loudness target (it outputs 192 kHz, hence the resample)."""
+    return f"loudnorm=I={lufs}:TP={peak}:LRA=11,aresample=48000"
+
+
+def audio_graph(D: float, has_music: bool) -> str:
+    """ffmpeg filter graph: input 1 = voice wav, input 2 = music -> [a]."""
+    voice = f"[1:a]aresample=48000,pan=stereo|c0=c0|c1=c0,{_level(VOICE_LUFS)}"
+    final = f"{_level(FINAL_LUFS, -1.5)}[a]"
+    if not has_music:
+        return f"{voice},{final}"
+    return (f"{voice},asplit=2[v1][v2];"
+            f"[2:a]aresample=48000,atrim=0:{D:.2f},{_level(MUSIC_LUFS)},"
+            f"afade=t=in:d=1.5,afade=t=out:st={max(D - 2.5, 0):.2f}:d=2.5[m];"
+            f"[m][v1]sidechaincompress=threshold={DUCK_THRESHOLD}:ratio={DUCK_RATIO}"
+            f":attack=40:release=400[md];"
+            f"[v2][md]amix=inputs=2:duration=first:normalize=0,{final}")
+
+
 def render(picture, depth, lines, takes, sr, music, out_path, seed, topic="neutral", log=print):
     """takes: one float32 voice array per line (at `sr`); music: path or None."""
     spans, D = timeline([len(a) / sr for a in takes])
@@ -235,18 +258,9 @@ def render(picture, depth, lines, takes, sr, music, out_path, seed, topic="neutr
     sf.write(voice_wav, voice_track(takes, spans, D, sr), sr)
     cmd = ["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24",
            "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-", "-i", voice_wav]
-    voice = "[1:a]aresample=48000,pan=stereo|c0=c0|c1=c0"
     if music:
         cmd += ["-i", music]
-        graph = (f"{voice},asplit=2[v1][v2];"
-                 f"[2:a]aresample=48000,atrim=0:{D:.2f},volume={MUSIC_GAIN},"
-                 f"afade=t=in:d=1.5,afade=t=out:st={max(D - 2.5, 0):.2f}:d=2.5[m];"
-                 f"[m][v1]sidechaincompress=threshold=0.02:ratio=5:attack=30:release=500[md];"
-                 f"[v2][md]amix=inputs=2:duration=first:normalize=0,"
-                 f"loudnorm=I=-14:TP=-1.5:LRA=11[a]")
-    else:
-        graph = f"{voice},loudnorm=I=-14:TP=-1.5:LRA=11[a]"
-    cmd += ["-filter_complex", graph, "-map", "0:v", "-map", "[a]", "-t", f"{D:.2f}",
+    cmd += ["-filter_complex", audio_graph(D, bool(music)), "-map", "0:v", "-map", "[a]", "-t", f"{D:.2f}",
             "-c:v", "libx264", "-preset", "medium", "-crf", "19", "-profile:v", "high",
             "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart",
             out_path]
