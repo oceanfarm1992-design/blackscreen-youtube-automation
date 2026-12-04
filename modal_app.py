@@ -82,8 +82,22 @@ PICTURE_DAY, PICTURE_HOUR = 24, 3  # monthly picture batch: the 24th, 03:00 UTC
 PICTURE_DAYS_AHEAD = 40
 PHOTO_HOUR = 15  # daily Facebook photo on each Page (scripts/facebook_photos.py), UTC
 # The Tamil motivation channel (tamil_app.py, its own Modal app) is started from
-# here too, so it needs no cron of its own: 13:00 UTC = 18:30 India / Sri Lanka.
-TAMIL_APP, TAMIL_FUNCTION, TAMIL_HOUR = "tamil-motivation", "daily", 13
+# here too, so it needs no cron of its own. Posting windows (India time, IST =
+# UTC+5:30): weekdays 2-4 PM, weekends (Sat/Sun) 9-11 AM. The hourly dispatcher
+# runs on the hour UTC, so it starts the Short at 09:00 UTC = 14:30 IST on
+# weekdays and 04:00 UTC = 09:30 IST on weekends; voicing + rendering take well
+# under an hour, so it posts inside the window.
+TAMIL_APP, TAMIL_FUNCTION = "tamil-motivation", "daily"
+TAMIL_HOUR_WEEKDAY, TAMIL_HOUR_WEEKEND = 9, 4  # UTC
+
+
+def tamil_due(now: datetime) -> bool:
+    """Is this UTC hour the Tamil Short's start time? Weekday or weekend is
+    judged by the date in India."""
+    from datetime import timedelta
+    india = now.astimezone(timezone(timedelta(hours=5, minutes=30)))
+    hour = TAMIL_HOUR_WEEKEND if india.weekday() >= 5 else TAMIL_HOUR_WEEKDAY
+    return now.astimezone(timezone.utc).hour == hour
 
 # Long videos draw the animated picture on an L4 GPU; if that path fails the
 # same container draws on its CPU cores instead (slower, never blocked).
@@ -428,7 +442,7 @@ def dispatcher() -> None:
     if HF_SECRET and today.day == PICTURE_DAY and hour == PICTURE_HOUR:
         log.info("monthly picture bank batch")
         make_picture_bank.spawn()
-    if hour == TAMIL_HOUR:
+    if tamil_due(now):
         _start_tamil(today)
     import budget_planner as BP  # scripts/ is on the path after _calendar()
     if hour == BP.PLANNER_HOUR and BP.is_planner_day(today):

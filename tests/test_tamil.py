@@ -44,8 +44,40 @@ def test_metadata_fits_youtube_and_carries_the_ai_disclosure():
 
 def test_dispatcher_starts_the_tamil_short_at_its_hour():
     src = open(os.path.join(REPO, "modal_app.py"), encoding="utf-8").read()
-    assert 'TAMIL_APP, TAMIL_FUNCTION, TAMIL_HOUR = "tamil-motivation", "daily", 13' in src
-    assert "if hour == TAMIL_HOUR:" in src
+    assert 'TAMIL_APP, TAMIL_FUNCTION = "tamil-motivation", "daily"' in src
+    assert "if tamil_due(now):" in src
+
+
+def _tamil_due():
+    """modal_app.tamil_due without importing modal_app (which needs Modal)."""
+    import ast
+    from datetime import datetime, timezone  # noqa: F401  (used by the function)
+    src = open(os.path.join(REPO, "modal_app.py"), encoding="utf-8").read()
+    tree = ast.parse(src)
+    keep = [n for n in tree.body
+            if (isinstance(n, ast.FunctionDef) and n.name == "tamil_due")
+            or (isinstance(n, ast.Assign) and any(getattr(t, "elts", None) and
+                any(getattr(e, "id", "") == "TAMIL_HOUR_WEEKDAY" for e in t.elts)
+                for t in n.targets))]
+    ns = {"datetime": datetime, "timezone": timezone}
+    exec(compile(ast.Module(body=keep, type_ignores=[]), "modal_app", "exec"), ns)
+    return ns["tamil_due"]
+
+
+def test_tamil_posts_in_the_india_time_windows():
+    from datetime import datetime, timedelta, timezone
+    due = _tamil_due()
+    ist = timezone(timedelta(hours=5, minutes=30))
+    start = datetime(2026, 12, 7, tzinfo=timezone.utc)          # a Monday
+    for day in range(14):
+        starts = [start + timedelta(days=day, hours=h) for h in range(24)]
+        hits = [t for t in starts if due(t)]
+        assert len(hits) == 1, hits                              # once a day
+        local = hits[0].astimezone(ist)
+        if local.weekday() >= 5:                                 # Sat/Sun: 9-11 AM
+            assert (9, 0) <= (local.hour, local.minute) < (10, 0)
+        else:                                                    # weekdays: 2-4 PM
+            assert (14, 0) <= (local.hour, local.minute) < (15, 0)
 
 LINE = "நேரம் யாருக்காகவும் காத்திருப்பதில்லை."
 

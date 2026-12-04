@@ -5,8 +5,8 @@ the user's own voice (IndicF5, every line checked by Whisper), over the
 picture of one of that day's music Shorts with its AI music lowered under the
 voice, posted publicly to YouTube (secret yt-tamil) and as a Facebook Reel.
 
-`daily` is started by blackscreen-youtube's dispatcher at TAMIL_HOUR UTC (no
-cron of its own). When REFILL_WHEN_LEFT or fewer scripts are left, `refill`
+`daily` is started by blackscreen-youtube's dispatcher (no cron of its own) at
+14:30 India time on weekdays and 09:30 on weekends (modal_app.tamil_due). When REFILL_WHEN_LEFT or fewer scripts are left, `refill`
 has GPT-6.2-sol (tamil_motivation/writer.py) write the next batch of 10; they
 are checked automatically and kept in the Volume `tamil-scripts`
 (auto_scripts.json, plus a readable batch_NN.md). Test without posting:

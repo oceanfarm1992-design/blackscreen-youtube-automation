@@ -128,8 +128,9 @@ modal run modal_app.py::budget_planner --dry-run   # show the plan, spend nothin
 
 A separate Modal app ([tamil_app.py](tamil_app.py), app `tamil-motivation`):
 
-- **When:** one Short a day at **13:00 UTC** (18:30 India / Sri Lanka),
-  started by `dispatcher` (no cron of its own).
+- **When:** one Short a day, inside India-time posting windows: weekdays
+  2-4 PM (started 14:30 IST = 09:00 UTC), Saturdays and Sundays 9-11 AM
+  (started 09:30 IST = 04:00 UTC); started by `dispatcher` (no cron of its own).
 - **Script:** the next script, each used once, starting with #1 on
   2026-12-01: first the hand-approved ones in
   [tamil_motivation/scripts.json](tamil_motivation/scripts.json), then the
