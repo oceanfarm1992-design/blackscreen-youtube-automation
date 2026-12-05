@@ -39,6 +39,8 @@ def test_composition_plan_shape():
     plan = S.composition_plan(SONGS[0])
     assert "Tamil lyrics, sung in Tamil" in plan["positive_global_styles"]
     assert "English vocals" in plan["negative_global_styles"]
+    assert any("clear, careful Tamil pronunciation" in x for x in plan["positive_global_styles"])
+    assert "slurred words" in plan["negative_global_styles"]
     assert [s["duration_ms"] for s in plan["sections"]] == [8000, 22000, 10000, 25000, 20000]
     assert all(s["lines"] for s in plan["sections"])
     json.dumps(plan, ensure_ascii=False)                       # serialisable
