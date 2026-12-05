@@ -95,6 +95,17 @@ def lyric_match(expected, heard):
     return round(sum(m.size for m in sm.get_matching_blocks()) / len(a), 3)
 
 
+def looks_stuck(heard):
+    """Speech-to-text sometimes loops on a held vowel over music and writes
+    the same word hundreds of times ("ஓ ஓ ஓ ..."). Then the check says
+    nothing about the lyrics: a person has to listen."""
+    words = re.findall(r"[\u0b80-\u0bff]+", heard or "")
+    if len(words) < 20:
+        return False
+    top = max(words.count(w) for w in set(words))
+    return top / len(words) > 0.5
+
+
 def verdict(score):
     return ("clear" if score >= 0.75 else "partly clear" if score >= 0.5
             else "unclear -- listen carefully")

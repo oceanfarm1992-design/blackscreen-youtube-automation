@@ -54,10 +54,12 @@ def make_song(song: dict) -> dict:
         heard = t.json().get("text", "")
     else:
         check_error = f"speech-to-text HTTP {t.status_code}: {t.text[:300]}"
-    score = S2.lyric_match(S2.lyrics_text(song), heard) if heard else None
+    stuck = S2.looks_stuck(heard)
+    score = S2.lyric_match(S2.lyrics_text(song), heard) if heard and not stuck else None
     return {"id": song["id"], "title": song["title"], "seconds": S2.seconds(song),
-            "audio": audio, "heard": heard, "lyric_match": score,
-            "verdict": S2.verdict(score) if score is not None else "not checked",
+            "audio": audio, "heard": heard[:2000], "lyric_match": score,
+            "verdict": ("check failed: the transcriber got stuck on one sound -- please listen"
+                        if stuck else S2.verdict(score) if score is not None else "not checked"),
             "check_error": check_error, "model": S2.MUSIC_MODEL}
 
 

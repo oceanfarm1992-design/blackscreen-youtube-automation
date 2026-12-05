@@ -96,3 +96,9 @@ def test_sad_songs_are_sung_songs_not_stories():
         assert chorus[0] == final[0], "the hook comes back"
         assert 80 <= S.seconds(song) <= 100
     assert S.credits(SAD) <= 4500
+
+
+def test_stuck_transcript_is_not_called_unclear():
+    assert S.looks_stuck("[இசை] " + "ஓ " * 300)
+    assert not S.looks_stuck(S.lyrics_text(SONGS[0]))
+    assert not S.looks_stuck("")
