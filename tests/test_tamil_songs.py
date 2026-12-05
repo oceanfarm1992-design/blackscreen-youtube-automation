@@ -1,5 +1,6 @@
 """Tamil songs (Eleven Music): approval gate, plan, credits, lyric check."""
 import copy
+import re
 import json
 import os
 import sys
@@ -30,14 +31,15 @@ def test_lyrics_are_tamil_only_and_styles_never_imitate():
 def test_songs_are_short_and_cheap():
     for song in SONGS:
         assert 60 <= S.seconds(song) <= 120
-    assert S.credits(SONGS) == round(270 / 60 * 900)          # 3 x 90 s ~ 4,050 credits
+    total = sum(S.seconds(s) for s in SONGS)
+    assert S.credits(SONGS) == round(total / 60 * 900) <= 4500   # 3 short songs, ~4k credits
 
 
 def test_composition_plan_shape():
     plan = S.composition_plan(SONGS[0])
     assert "Tamil lyrics, sung in Tamil" in plan["positive_global_styles"]
     assert "English vocals" in plan["negative_global_styles"]
-    assert [s["duration_ms"] for s in plan["sections"]] == [25000, 25000, 18000, 22000]
+    assert [s["duration_ms"] for s in plan["sections"]] == [8000, 22000, 10000, 25000, 20000]
     assert all(s["lines"] for s in plan["sections"])
     json.dumps(plan, ensure_ascii=False)                       # serialisable
 
@@ -60,3 +62,14 @@ def test_api_key_from_any_eleven_name():
         raise AssertionError("should have failed")
     except KeyError:
         pass
+
+
+def test_songs_carry_the_reference_energy():
+    """Same ENERGY as the user's reference songs (110-130 bpm, loud, bass-heavy,
+    minor key) -- never their melodies, lyrics or names."""
+    for song in SONGS:
+        styles = " ".join(song["styles"]).lower()
+        bpm = int(re.search(r"(\d+) bpm", styles).group(1))
+        assert 110 <= bpm <= 130, song["id"]
+        assert "minor" in styles and "bass" in styles
+        assert "slow ballad" in song["avoid"]
