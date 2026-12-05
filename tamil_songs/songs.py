@@ -65,19 +65,18 @@ def credits(songs):
     return round(sum(seconds(s) for s in songs) / 60 * CREDITS_PER_MINUTE)
 
 
-# Pronunciation test (same chorus three ways, checked by Tamil speech-to-text):
-# as before 90% (it even sang "Victory" for வெற்றி), these diction styles 98%,
-# lyrics in English letters 91% (worst on ழ). So: Tamil script + these, always.
-DICTION = ["native Tamil singer with clear, careful Tamil pronunciation, every word distinct",
-           "dry, upfront lead vocal, little reverb"]
-NO_DICTION = ["English vocals", "English words", "slurred words", "explicit"]
+# Pronunciation test (same chorus three ways): the automatic check preferred
+# extra "clear diction / dry upfront vocal" styles (98% vs 90%), but by ear
+# the plain version sounded right and the others did not -- the listener
+# wins. Kept only: no English words (version A sang "Victory" for வெற்றி).
+NO_ENGLISH = ["English vocals", "English words", "explicit"]
 
 
 def composition_plan(song):
     """The Eleven Music composition plan: global styles + timed sections."""
     return {
-        "positive_global_styles": list(song["styles"]) + DICTION + ["Tamil lyrics, sung in Tamil"],
-        "negative_global_styles": list(song.get("avoid", [])) + NO_DICTION,
+        "positive_global_styles": list(song["styles"]) + ["Tamil lyrics, sung in Tamil"],
+        "negative_global_styles": list(song.get("avoid", [])) + NO_ENGLISH,
         "sections": [{"section_name": s["name"],
                       "positive_local_styles": list(s.get("styles", [])),
                       "negative_local_styles": [],
