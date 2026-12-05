@@ -14,6 +14,14 @@ are checked automatically and kept in the Volume `tamil-scripts`
     modal run tamil_app.py --script-id b01-01 --day 2026-12-01 --out test.mp4
 
 The user's voice reference lives only in the private Volume `tamil-voice`.
+
+Song days (tamil_songs/song_post.py): from 2026-12-07 every third day posts an
+energetic motivational song instead -- GPT lyrics (refill_songs), sung by
+Eleven Music (secret `elevenlabs`), checked by Tamil speech-to-text (made
+again once if under 85% clear; still unclear -> that day posts the next
+script instead), lyrics synced on an ember background. Bank and history live
+in the Volume `tamil-scripts` (songs_bank.json, songs_posted.json,
+fallback_days.json).
 """
 import json
 import os
@@ -27,6 +35,10 @@ APP_DIR = "/root/app"
 PICTURE_DIR, MUSIC_DIR, VOICE_DIR = "/pictures", "/music", "/voice"
 AUTO_DIR = "/auto"
 AUTO_FILE = f"{AUTO_DIR}/auto_scripts.json"
+SONG_BANK = f"{AUTO_DIR}/songs_bank.json"
+SONGS_POSTED = f"{AUTO_DIR}/songs_posted.json"
+FALLBACK_DAYS = f"{AUTO_DIR}/fallback_days.json"
+SONG_DAYS_DONE = f"{AUTO_DIR}/song_days_done.json"  # {day: song id}: a retry never posts twice
 REFILL_WHEN_LEFT = 3  # write the next batch when this many scripts (or fewer) are left
 # Calm channels first; the bank keeps one picture per scheduled Short.
 PICTURE_ORDER = ("scripts", "aether", "hearth", "manor", "sanctuary", "horizon", "resonance")
@@ -40,7 +52,10 @@ HF =[modal.Secret.from_name("huggingface-secret")]
 
 
 def _code(img: modal.Image) -> modal.Image:
-    return (img.env({"PYTHONPATH": f"{APP_DIR}:{APP_DIR}/scripts:{APP_DIR}/tamil_motivation"})
+    return (img.env({"PYTHONPATH": f"{APP_DIR}:{APP_DIR}/scripts:{APP_DIR}/tamil_motivation"
+                                   f":{APP_DIR}/tamil_songs"})
+            .add_local_dir(os.path.join(HERE, "tamil_songs"), f"{APP_DIR}/tamil_songs",
+                           ignore=["**/__pycache__/**"])
             .add_local_dir(os.path.join(HERE, "scripts"), f"{APP_DIR}/scripts",
                            ignore=["**/__pycache__/**"])
             .add_local_dir(os.path.join(HERE, "tamil_motivation"), f"{APP_DIR}/tamil_motivation",
@@ -64,6 +79,7 @@ render_image = _code(
                  "google-auth>=2.62.0,<3", "google-auth-oauthlib>=1.5.0,<2",
                  "google-api-python-client>=2.201.0,<3", "requests>=2.32,<3"))
 PUBLISH_SECRETS = [modal.Secret.from_name(n) for n in ("yt-client", "yt-tamil", "Facebook")]
+SONG_SECRET = modal.Secret.from_name("elevenlabs")
 writer_image = _code(modal.Image.debian_slim(python_version="3.11").pip_install("openai>=1.40,<3"))
 
 
@@ -177,7 +193,113 @@ def _refill(day_iso: str, log) -> None:
         log(f"refill failed ({type(e).__name__}: {e}); will try again tomorrow")
 
 
-@app.function(image=render_image, secrets=PUBLISH_SECRETS,
+@app.function(image=writer_image, secrets=[modal.Secret.from_name("Facebook")],
+              volumes={AUTO_DIR: auto_volume}, cpu=0.25, timeout=1800)
+def refill_songs(day_iso: str) -> dict:
+    """GPT writes the next songs' lyrics (checked in code) into the song bank."""
+    import lyricist as L
+    import song_post as SP
+    from openai import OpenAI
+    auto_volume.reload()
+    bank, posted = SP.load_json(SONG_BANK, []), SP.load_json(SONGS_POSTED, [])
+    if SP.songs_left(bank, posted) > SP.REFILL_WHEN_LEFT:
+        return {"status": "not needed"}
+    client = OpenAI(api_key=os.environ[L.OPENAI_KEY_ENV].strip())
+
+    def ask(messages: list) -> str:
+        r = client.chat.completions.create(model=L.WRITER_MODEL, messages=messages)
+        return r.choices[0].message.content or ""
+
+    added = []
+    for theme in SP.next_themes(bank):
+        sid = f"song-{day_iso}-{len(bank) + 1:03d}"
+        song, probs = L.write_song(ask, theme, theme, SP.MOOD, sid, bank)
+        if song and not probs:
+            song["approved"] = True            # automatic: checked in code, then by ear-check below
+            bank.append(song)
+            added.append(sid)
+    SP.save_json(SONG_BANK, bank)
+    auto_volume.commit()
+    return {"status": "written", "added": added}
+
+
+def _song_day(day: date, log):
+    """Make, check and post the day's song. Returns a report, or None when no
+    good song could be made (the day then posts a script instead)."""
+    import tempfile
+
+    import eleven as E
+    import publish as P
+    import requests
+    import song_post as SP
+    import songs as S
+    auto_volume.reload()
+    done = SP.load_json(SONG_DAYS_DONE, {})
+    if day.isoformat() in done:
+        log(f"{day}: song {done[day.isoformat()]} already posted today")
+        return {"day": day.isoformat(), "song": done[day.isoformat()], "status": "already posted"}
+    bank, posted = SP.load_json(SONG_BANK, []), SP.load_json(SONGS_POSTED, [])
+    if SP.songs_left(bank, posted) <= SP.REFILL_WHEN_LEFT:
+        try:
+            log(f"refill_songs: {refill_songs.remote(day.isoformat())}")
+        except Exception as e:  # noqa: BLE001
+            log(f"refill_songs failed ({type(e).__name__}: {e})")
+        auto_volume.reload()
+        bank = SP.load_json(SONG_BANK, [])
+    song = SP.next_song(bank, posted)
+    if not song:
+        log("no song in the bank")
+        return None
+    key = S.api_key(os.environ)
+    best = None
+    for attempt in range(SP.TRIES):
+        try:
+            audio = E.make_music(requests, song, key)
+            check = E.check(requests, audio, song, key)
+        except Exception as e:  # noqa: BLE001
+            log(f"song attempt {attempt + 1} failed: {type(e).__name__}: {e}")
+            continue
+        log(f"song {song['id']} attempt {attempt + 1}: {check['match']:.0%} of the lyrics clear")
+        if best is None or check["match"] > best[1]["match"]:
+            best = (audio, check)
+        if check["match"] >= SP.MIN_MATCH:
+            break
+    if not best or best[1]["match"] < SP.MIN_MATCH:
+        log(f"song {song['id']} not clear enough; posting a script today instead")
+        return None
+    audio, check = best
+    with tempfile.TemporaryDirectory() as d:
+        mp3 = os.path.join(d, "song.mp3")
+        with open(mp3, "wb") as fh:
+            fh.write(audio)
+        length = S.seconds(song)
+        lines = SP.align(song, check["words"], length)
+        if len(lines) < 0.6 * sum(len(sec["lines"]) for sec in song["sections"]):
+            lines = SP.section_timing(song, length)
+        out = os.path.join(d, "song.mp4")
+        SP.render(mp3, lines, song["title"], out, d, day.toordinal(),
+                  os.path.join(APP_DIR, "scripts"), length)
+        meta = SP.metadata(song)
+        import upload_youtube as U
+        yt = U.get_service(P.YT_PREFIX)
+        if U.is_duplicate_title(U.recent_upload_titles(yt), meta["title"]):
+            video_id = ""
+            log(f"already on the channel: {meta['title']}")
+        else:
+            video_id = U.upload_video(yt, out, meta["title"], meta["description"], meta["tags"],
+                                      category_id=SP.YT_CATEGORY, privacy="public", synthetic=True)
+        fb = P.upload_facebook(out, meta) if video_id else "skipped: not uploaded to YouTube"
+    posted.append(song["id"])
+    SP.save_json(SONGS_POSTED, posted)
+    done[day.isoformat()] = song["id"]
+    SP.save_json(SONG_DAYS_DONE, done)
+    auto_volume.commit()
+    log(f"{day}: song {song['id']} -> https://youtu.be/{video_id} | facebook {fb}")
+    return {"day": day.isoformat(), "song": song["id"], "title": song["title"],
+            "youtube": video_id, "facebook": fb, "lyrics_clear": check["match"]}
+
+
+@app.function(image=render_image, secrets=PUBLISH_SECRETS + [SONG_SECRET],
               volumes={PICTURE_DIR: pictures, MUSIC_DIR: music, AUTO_DIR: auto_volume},
               cpu=4.0, memory=8192, timeout=3600)
 def daily(day_iso: str) -> dict:
@@ -188,13 +310,27 @@ def daily(day_iso: str) -> dict:
     import publish as P
     log = logging.getLogger("tamil").info
     logging.basicConfig(level=logging.INFO)
+    import song_post as SP
     day = date.fromisoformat(day_iso)
+    auto_volume.reload()
+    fallback_days = SP.load_json(FALLBACK_DAYS, [])
+    if SP.is_song_day(day) and day_iso not in fallback_days:
+        try:
+            report = _song_day(day, log)
+        except Exception as e:  # noqa: BLE001 -- never lose the day
+            log(f"song day failed ({type(e).__name__}: {e}); posting a script instead")
+            report = None
+        if report:
+            return report
+        fallback_days.append(day_iso)
+        SP.save_json(FALLBACK_DAYS, fallback_days)
+        auto_volume.commit()
     scripts = _load_scripts()
-    script = P.script_for(scripts, day)
+    script = P.script_for(scripts, day, fallback_days)
     if not script:  # ran out (e.g. earlier refills failed): write now, then post
         _refill(day_iso, log)
         scripts = _load_scripts()
-        script = P.script_for(scripts, day)
+        script = P.script_for(scripts, day, fallback_days)
     if not script:
         log(f"{day}: no script left and none could be written -- nothing posted")
         return {"day": day_iso, "status": "no script"}
@@ -203,11 +339,17 @@ def daily(day_iso: str) -> dict:
     meta = P.metadata(script)
     video_id = P.upload_youtube(out, meta, log=log)
     fb = P.upload_facebook(out, meta) if video_id else "skipped: not uploaded to YouTube"
-    left = P.scripts_left(scripts, day)
+    left = P.scripts_left(scripts, day, fallback_days)
     log(f"{day}: {script['id']} -> https://youtu.be/{video_id} | facebook {fb} | "
         f"{left} script(s) left")
     if left <= REFILL_WHEN_LEFT:
         _refill(day_iso, log)
+    from datetime import timedelta
+    if SP.is_song_day(day + timedelta(days=1)):   # lyrics ready before the song day
+        try:
+            log(f"refill_songs: {refill_songs.remote(day_iso)}")
+        except Exception as e:  # noqa: BLE001
+            log(f"refill_songs failed ({type(e).__name__}: {e}); tomorrow tries again")
     return {"day": day_iso, "script": script["id"], "youtube": video_id, "facebook": fb,
             "scripts_left": left, **report}
 

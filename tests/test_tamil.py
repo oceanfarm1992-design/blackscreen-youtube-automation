@@ -8,6 +8,7 @@ import pytest
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, "tamil_motivation"))
 sys.path.insert(0, os.path.join(REPO, "scripts"))
+sys.path.insert(0, os.path.join(REPO, "tamil_songs"))
 
 import narrate as N  # noqa: E402
 import publish as P  # noqa: E402
@@ -21,13 +22,25 @@ def _scripts():
 
 
 def test_one_script_a_day_from_the_start_and_never_a_repeat():
+    """Every script day uses the next script; song days (every third day from
+    SONG_START) use none; a song day that fell back to a script uses the next
+    one. Over a long run no script is skipped and none is used twice."""
+    import song_post as SP
     s = _scripts()
     assert P.script_for(s, P.TAMIL_START - timedelta(days=1)) is None
     assert P.script_for(s, P.TAMIL_START)["id"] == "b01-01"
-    assert P.script_for(s, P.TAMIL_START + timedelta(days=9))["id"] == "b01-10"
+    assert P.script_for(s, SP.SONG_START - timedelta(days=1))["id"] == "b01-06"   # before songs: as before
+    fake = [{"id": f"x{i}"} for i in range(500)]
+    fallback = [SP.SONG_START + timedelta(days=9)]           # one song day fell back to a script
+    used = []
+    for k in range(200):
+        day = P.TAMIL_START + timedelta(days=k)
+        if not SP.is_song_day(day) or day in fallback:
+            used.append(P.script_for(fake, day, [d.isoformat() for d in fallback])["id"])
+    assert used == [f"x{i}" for i in range(len(used))]       # in order, none skipped or repeated
+    songs = [d for d in (P.TAMIL_START + timedelta(days=k) for k in range(30)) if SP.is_song_day(d)]
+    assert songs[:3] == [SP.SONG_START, SP.SONG_START + timedelta(3), SP.SONG_START + timedelta(6)]
     n = len(s)
-    assert P.script_for(s, P.TAMIL_START + timedelta(days=n - 1))["id"] == s[-1]["id"]
-    assert P.script_for(s, P.TAMIL_START + timedelta(days=n)) is None
     assert P.scripts_left(s, P.TAMIL_START) == n - 1
 
 

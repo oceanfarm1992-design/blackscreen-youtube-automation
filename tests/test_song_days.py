@@ -1,0 +1,68 @@
+"""Song days on the Tamil channel: schedule, bank, captions, metadata."""
+import os
+import sys
+from datetime import date, timedelta
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(REPO, "tamil_songs"))
+import song_post as SP  # noqa: E402
+import songs as S  # noqa: E402
+
+SONG = S.load(os.path.join(REPO, "tamil_songs", "test_songs.json"))[0]
+
+
+def test_every_third_day_from_the_start():
+    days = SP.song_days(date(2026, 12, 1), 30)
+    assert days[0] == SP.SONG_START == date(2026, 12, 7)
+    assert all((b - a).days == 3 for a, b in zip(days, days[1:]))
+    assert not SP.is_song_day(SP.SONG_START - timedelta(3))
+    assert SP.song_days_before(SP.SONG_START) == 0
+    assert SP.song_days_before(SP.SONG_START + timedelta(1)) == 1
+    assert SP.song_days_before(SP.SONG_START + timedelta(3)) == 1
+    assert SP.song_days_before(SP.SONG_START + timedelta(4)) == 2
+
+
+def test_bank_order_and_themes():
+    bank = [{"id": "a", "meaning": SP.THEMES[0]}, {"id": "b", "meaning": SP.THEMES[1]}]
+    assert SP.next_song(bank, [])["id"] == "a"
+    assert SP.next_song(bank, ["a"])["id"] == "b"
+    assert SP.next_song(bank, ["a", "b"]) is None
+    assert SP.songs_left(bank, ["a"]) == 1
+    themes = SP.next_themes(bank, 3)
+    assert SP.THEMES[0] not in themes and len(themes) == 3
+    many = [{"id": str(i), "meaning": t} for i, t in enumerate(SP.THEMES)]
+    assert len(SP.next_themes(many, 5)) == 5                # goes round again, no repeats
+
+
+def test_metadata_discloses_ai_and_fits():
+    m = SP.metadata(SONG)
+    assert len(m["title"]) <= 100 and m["title"].endswith("#shorts")
+    assert "Eleven Music" in m["description"] and "AI" in m["description"]
+    assert SONG["sections"][1]["lines"][0] in m["description"]
+    assert len(m["description"]) <= 4900
+
+
+def test_captions_follow_the_singing():
+    lines = [l for sec in SONG["sections"] for l in sec["lines"]]
+    words, t = [], 1.0
+    for line in lines:                                   # fake word timings, 0.5 s a word
+        for w in line.split():
+            words.append({"text": w, "start": t, "end": t + 0.4, "type": "word"})
+            t += 0.5
+        t += 1.0
+    out = SP.align(SONG, words, 85.0)
+    assert [o["line"] for o in out] == lines
+    assert all(a["start"] < a["end"] <= b["start"] for a, b in zip(out, out[1:]))
+    assert out[-1]["end"] <= 84.5
+    plan = SP.section_timing(SONG, 85.0)
+    assert len(plan) == len(lines) and plan[0]["start"] == 0.0
+    assert all(p["start"] < p["end"] for p in plan)
+
+
+def test_song_day_wiring_in_the_app():
+    src = open(os.path.join(REPO, "tamil_app.py"), encoding="utf-8").read()
+    assert "SP.is_song_day(day)" in src and 'Secret.from_name("elevenlabs")' in src
+    assert "fallback_days" in src and "SONG_DAYS_DONE" in src
+    assert 'f"{APP_DIR}/tamil_songs"' in src
+    wf = open(os.path.join(REPO, ".github", "workflows", "deploy-modal.yml")).read()
+    assert "modal deploy tamil_app.py" in wf

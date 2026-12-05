@@ -25,14 +25,21 @@ DISCLOSURE = ("🎙️ குரல்: எங்கள் சொந்தக்
               "Voice recreated with AI from our own voice; the scene and music are AI-generated.")
 
 
-def script_for(scripts: list, day: date):
-    """The script for `day`, or None (before the start, or the bank ran out)."""
-    n = (day - TAMIL_START).days
+def script_for(scripts: list, day: date, fallback_days=()):
+    """The script for `day`, or None (before the start, or the bank ran out).
+    From SONG_START every third day is a song day (tamil_songs/song_post.py):
+    scripts move on only on script days -- and on song days that fell back to
+    a script -- so none is ever skipped or repeated."""
+    import song_post as SP
+    if day < TAMIL_START:
+        return None
+    n = SP.script_index(day, TAMIL_START, fallback_days)
     return scripts[n] if 0 <= n < len(scripts) else None
 
 
-def scripts_left(scripts: list, day: date) -> int:
-    return max(len(scripts) - (day - TAMIL_START).days - 1, 0)
+def scripts_left(scripts: list, day: date, fallback_days=()) -> int:
+    import song_post as SP
+    return max(len(scripts) - SP.script_index(day, TAMIL_START, fallback_days) - 1, 0)
 
 
 def metadata(script: dict) -> dict:

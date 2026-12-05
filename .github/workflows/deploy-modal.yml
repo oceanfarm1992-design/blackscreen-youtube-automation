@@ -1,6 +1,7 @@
 name: deploy-modal
 
-# Redeploys the live Modal app (modal_app.py, app "blackscreen-youtube") whenever
+# Redeploys the live Modal apps (modal_app.py "blackscreen-youtube" and
+# tamil_app.py "tamil-motivation") whenever
 # modal-live changes, so a schedule or code change goes live without a PC.
 # Deployment only: it uploads the code to Modal and returns in a minute or two.
 # All rendering and uploading runs on Modal, never on GitHub's runners.
@@ -13,7 +14,6 @@ on:
     branches: [modal-live]
     paths-ignore:
       - "**.md"
-      - "tamil_songs/**"
       - "tamil_songs_app.py"
       - "tests/**"
 
@@ -45,3 +45,4 @@ jobs:
             exit 1
           fi
           modal deploy modal_app.py
+          modal deploy tamil_app.py
