@@ -201,7 +201,7 @@ def refill_songs(day_iso: str) -> dict:
     import song_post as SP
     from openai import OpenAI
     auto_volume.reload()
-    bank, posted = SP.load_json(SONG_BANK, []), SP.load_json(SONGS_POSTED, [])
+    bank, posted = SP.load_bank(SONG_BANK, f"{APP_DIR}/tamil_songs"), SP.load_json(SONGS_POSTED, [])
     if SP.songs_left(bank, posted) > SP.REFILL_WHEN_LEFT:
         return {"status": "not needed"}
     client = OpenAI(api_key=os.environ[L.OPENAI_KEY_ENV].strip())
@@ -238,14 +238,14 @@ def _song_day(day: date, log):
     if day.isoformat() in done:
         log(f"{day}: song {done[day.isoformat()]} already posted today")
         return {"day": day.isoformat(), "song": done[day.isoformat()], "status": "already posted"}
-    bank, posted = SP.load_json(SONG_BANK, []), SP.load_json(SONGS_POSTED, [])
+    bank, posted = SP.load_bank(SONG_BANK, f"{APP_DIR}/tamil_songs"), SP.load_json(SONGS_POSTED, [])
     if SP.songs_left(bank, posted) <= SP.REFILL_WHEN_LEFT:
         try:
             log(f"refill_songs: {refill_songs.remote(day.isoformat())}")
         except Exception as e:  # noqa: BLE001
             log(f"refill_songs failed ({type(e).__name__}: {e})")
         auto_volume.reload()
-        bank = SP.load_json(SONG_BANK, [])
+        bank = SP.load_bank(SONG_BANK, f"{APP_DIR}/tamil_songs")
     song = SP.next_song(bank, posted)
     if not song:
         log("no song in the bank")

@@ -61,6 +61,25 @@ def script_index(day: date, start: date, fallback_days=()) -> int:
     return (day - start).days - song_days_before(day) + extra
 
 
+# The automatic songs start with the two tested songs the user heard
+# (song-01 எழுந்து வா was posted by hand), then GPT's songs.
+SEED_FILE = "test_songs.json"
+SEED_IDS = ("song-02", "song-03")
+
+
+def seed_bank(songs_dir: str) -> list:
+    """The first song bank: the tested songs in SEED_IDS order."""
+    tested = {s["id"]: s for s in load_json(os.path.join(songs_dir, SEED_FILE), [])}
+    return [dict(tested[i], approved=True) for i in SEED_IDS if i in tested]
+
+
+def load_bank(path: str, songs_dir: str) -> list:
+    """The song bank from the Volume; the very first time, the seed songs."""
+    if os.path.exists(path):
+        return load_json(path, [])
+    return seed_bank(songs_dir)
+
+
 def next_song(bank: list, posted: list):
     done = set(posted)
     return next((s for s in bank if s["id"] not in done), None)

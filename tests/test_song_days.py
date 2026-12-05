@@ -66,3 +66,12 @@ def test_song_day_wiring_in_the_app():
     assert 'f"{APP_DIR}/tamil_songs"' in src
     wf = open(os.path.join(REPO, ".github", "workflows", "deploy-modal.yml")).read()
     assert "modal deploy tamil_app.py" in wf
+
+
+def test_automatic_songs_start_with_the_two_tested_songs(tmp_path):
+    bank = SP.load_bank(str(tmp_path / "songs_bank.json"), os.path.join(REPO, "tamil_songs"))
+    assert [s["id"] for s in bank] == ["song-02", "song-03"]       # song-01 was posted by hand
+    assert all(s["approved"] for s in bank)
+    assert SP.next_song(bank, [])["title"] == "நீயே நாயகன்"
+    SP.save_json(str(tmp_path / "songs_bank.json"), bank[:1])
+    assert len(SP.load_bank(str(tmp_path / "songs_bank.json"), os.path.join(REPO, "tamil_songs"))) == 1
