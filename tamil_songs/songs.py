@@ -15,6 +15,7 @@ import re
 API = "https://api.elevenlabs.io/v1"
 MUSIC_MODEL = "music_v1"
 STT_MODEL = "scribe_v1"
+CHECK_PIECE_SECONDS = 10      # lyric check in short pieces (no transcriber loops)
 CREDITS_PER_MINUTE = 900          # Eleven Music in the app (ElevenLabs pricing page)
 KEY_NAMES = ("ELEVENLABS_API_KEY", "ELEVENLAPS_API", "ELEVENLABS_API", "XI_API_KEY",
              "ELEVENLABS_KEY")

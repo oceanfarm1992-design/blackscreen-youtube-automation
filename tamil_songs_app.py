@@ -26,6 +26,7 @@ import songs as S  # noqa: E402
 
 app = modal.App("tamil-songs")
 image = (modal.Image.debian_slim(python_version="3.11")
+         .apt_install("ffmpeg")
          .pip_install("requests>=2.32,<3")
          .add_local_dir(os.path.join(HERE, "tamil_songs"), "/root/tamil_songs",
                         ignore=["**/__pycache__/**"]))
@@ -46,21 +47,41 @@ def make_song(song: dict) -> dict:
     if r.status_code != 200:
         return {"id": song["id"], "error": f"music HTTP {r.status_code}: {r.text[:500]}"}
     audio = r.content
-    heard, check_error = "", None
-    t = requests.post(f"{S2.API}/speech-to-text", headers={"xi-api-key": key},
-                      data={"model_id": S2.STT_MODEL, "language_code": "tam"},
-                      files={"file": (f"{song['id']}.mp3", audio, "audio/mpeg")}, timeout=600)
-    if t.status_code == 200:
-        heard = t.json().get("text", "")
-    else:
-        check_error = f"speech-to-text HTTP {t.status_code}: {t.text[:300]}"
-    stuck = S2.looks_stuck(heard)
-    score = S2.lyric_match(S2.lyrics_text(song), heard) if heard and not stuck else None
+    # Check the words in short pieces: over a long held "ஆ"/"ஓ" the transcriber
+    # can loop and write that one sound hundreds of times; such pieces are
+    # left out (they are the hums, not the lyrics).
+    import subprocess
+    import tempfile
+    pieces, skipped, check_error = [], 0, None
+    with tempfile.TemporaryDirectory() as d:
+        src = os.path.join(d, "song.mp3")
+        with open(src, "wb") as fh:
+            fh.write(audio)
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-i", src, "-f", "segment",
+                        "-segment_time", str(S2.CHECK_PIECE_SECONDS), "-c", "copy",
+                        os.path.join(d, "p%03d.mp3")], check=True)
+        for name in sorted(n for n in os.listdir(d) if n.startswith("p")):
+            with open(os.path.join(d, name), "rb") as fh:
+                t = requests.post(f"{S2.API}/speech-to-text", headers={"xi-api-key": key},
+                                  data={"model_id": S2.STT_MODEL, "language_code": "tam"},
+                                  files={"file": (name, fh, "audio/mpeg")}, timeout=300)
+            if t.status_code != 200:
+                check_error = f"speech-to-text HTTP {t.status_code}: {t.text[:300]}"
+                break
+            text = t.json().get("text", "")
+            if S2.looks_stuck(text):
+                skipped += 1
+            else:
+                pieces.append(text)
+    heard = " ".join(pieces)
+    stuck = bool(skipped) and not heard
+    score = S2.lyric_match(S2.lyrics_text(song), heard) if heard else None
     return {"id": song["id"], "title": song["title"], "seconds": S2.seconds(song),
             "audio": audio, "heard": heard[:2000], "lyric_match": score,
             "verdict": ("check failed: the transcriber got stuck on one sound -- please listen"
                         if stuck else S2.verdict(score) if score is not None else "not checked"),
-            "check_error": check_error, "model": S2.MUSIC_MODEL}
+            "hum_pieces_skipped": skipped, "check_error": check_error,
+            "model": S2.MUSIC_MODEL}
 
 
 @app.local_entrypoint()
