@@ -9,6 +9,8 @@ report shows how much of the lyrics came through clearly.
     py -m modal run tamil_songs_app.py                         # show plan + credit estimate only
     py -m modal run tamil_songs_app.py --go                    # make the approved songs
     py -m modal run tamil_songs_app.py --go --only song-02     # one song
+    py -m modal run tamil_songs_app.py --go --approve --file tamil_songs/sad_songs.json
+                                    # --approve = you approve these lyrics on this run
 
 Files land in tamil_song_tests/ on your PC: <id>.mp3 and <id>.json (report).
 """
@@ -61,10 +63,13 @@ def make_song(song: dict) -> dict:
 
 @app.local_entrypoint()
 def main(file: str = "tamil_songs/test_songs.json", go: bool = False, only: str = "",
-         out_dir: str = "tamil_song_tests"):
+         out_dir: str = "tamil_song_tests", approve: bool = False):
     songs = S.load(os.path.join(HERE, file) if not os.path.isabs(file) else file)
     if only:
         songs = [s for s in songs if s["id"] == only]
+    if approve:  # the person running this approves the lyrics, this run only
+        songs = [dict(s, approved=True) for s in songs]
+        print(f"Lyrics approved by you on this run: {', '.join(s['id'] for s in songs)}")
     ready, waiting = [], []
     for s in songs:
         (waiting if S.problems(s) else ready).append(s)
