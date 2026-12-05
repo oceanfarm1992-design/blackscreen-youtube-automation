@@ -14,7 +14,7 @@ SONGS = S.load(os.path.join(REPO, "tamil_songs", "test_songs.json"))
 
 def test_nothing_is_made_before_approval():
     for song in SONGS:
-        assert any("not approved" in p for p in S.problems(song))
+        assert any("not approved" in p for p in S.problems(dict(song, approved=False)))
         ok = dict(song, approved=True)
         assert S.problems(ok) == [], (song["id"], S.problems(ok))
 
