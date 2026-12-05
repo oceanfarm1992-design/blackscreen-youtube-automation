@@ -73,3 +73,21 @@ def test_songs_carry_the_reference_energy():
         assert 110 <= bpm <= 130, song["id"]
         assert "minor" in styles and "bass" in styles
         assert "slow ballad" in song["avoid"]
+
+
+SAD = S.load(os.path.join(REPO, "tamil_songs", "sad_songs.json"))
+
+
+def test_sad_songs_carry_the_reference_mood():
+    """Like the user's 'sad but motivational' reference: slow (~70-76 bpm),
+    voice upfront, soft accompaniment, almost no bass, quiet mix -- and a
+    hopeful chorus. Original lyrics; nothing copied."""
+    for song in SAD:
+        assert S.problems(dict(song, approved=True)) == [], song["id"]
+        styles = " ".join(song["styles"]).lower()
+        bpm = int(re.search(r"(\d+) bpm", styles).group(1))
+        assert 60 <= bpm <= 80, song["id"]
+        assert "solo vocal" in styles and "almost no bass" in styles and "quiet" in styles
+        assert "heavy drums" in song["avoid"] and "loud" in song["avoid"]
+        assert 80 <= S.seconds(song) <= 100
+    assert S.credits(SAD) <= 4500
