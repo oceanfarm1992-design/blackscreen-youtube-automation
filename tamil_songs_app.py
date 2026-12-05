@@ -13,6 +13,12 @@ report shows how much of the lyrics came through clearly.
                                     # --approve = you approve these lyrics on this run
 
 Files land in tamil_song_tests/ on your PC: <id>.mp3 and <id>.json (report).
+
+Lyrics by GPT (the Tamil channel's writer model and key, secret "Facebook"):
+
+    py -m modal run tamil_songs_app.py --write "mother waiting for her son abroad; never give up" --mood sad
+                                    # -> tamil_songs/gpt_songs.json, not approved yet
+    py -m modal run tamil_songs_app.py --go --approve --file tamil_songs/gpt_songs.json
 """
 import json
 import os
@@ -84,9 +90,73 @@ def make_song(song: dict) -> dict:
             "model": S2.MUSIC_MODEL}
 
 
+writer_image = (modal.Image.debian_slim(python_version="3.11")
+                .pip_install("openai>=1.40,<3")
+                .add_local_dir(os.path.join(HERE, "tamil_songs"), "/root/tamil_songs",
+                               ignore=["**/__pycache__/**"]))
+
+
+@app.function(image=writer_image, secrets=[modal.Secret.from_name("Facebook")], cpu=0.25,
+              timeout=1800)
+def write_lyrics(themes: list, mood: str, existing: list, first_number: int) -> list:
+    """GPT writes one song per theme; returns [{"song", "problems"}]."""
+    sys.path.insert(0, "/root/tamil_songs")
+    import lyricist as L
+    from openai import OpenAI
+    client = OpenAI(api_key=os.environ[L.OPENAI_KEY_ENV].strip())
+
+    def ask(messages):
+        r = client.chat.completions.create(model=L.WRITER_MODEL, messages=messages)
+        return r.choices[0].message.content or ""
+
+    out = []
+    for i, theme in enumerate(themes):
+        song, probs = L.write_song(ask, theme, theme, mood, f"gpt-{first_number + i:02d}",
+                                   existing + [o["song"] for o in out if o["song"]])
+        out.append({"song": song, "problems": probs})
+    return out
+
+
+def _write(themes_text: str, mood: str, file: str) -> None:
+    sys.path.insert(0, os.path.join(HERE, "tamil_songs"))
+    import lyricist as L
+    if mood not in L.MOODS:
+        raise SystemExit(f"--mood must be one of {sorted(L.MOODS)}")
+    themes = [t.strip() for t in themes_text.split(";") if t.strip()]
+    path = os.path.join(HERE, file)
+    existing = S.load(path) if os.path.exists(path) else []
+    known = []
+    for f in ("test_songs.json", "sad_songs.json"):
+        p = os.path.join(HERE, "tamil_songs", f)
+        if os.path.exists(p):
+            known += S.load(p)
+    nums = [int(s["id"].split("-")[1]) for s in existing if s["id"].startswith("gpt-")]
+    results = write_lyrics.remote(themes, mood, existing + known, max(nums, default=0) + 1)
+    for r in results:
+        song = r["song"]
+        if not song:
+            print(f"FAILED: {r['problems']}")
+            continue
+        existing.append(song)
+        print(f"\n{song['id']}  {song['title']}  ({song['meaning']}, {mood})")
+        for sec in song["sections"]:
+            print(f"  [{sec['name']}]")
+            for line in sec["lines"]:
+                print(f"    {line}")
+        if r["problems"]:
+            print("  ! check: " + "; ".join(r["problems"]))
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(existing, fh, ensure_ascii=False, indent=1)
+    print(f"\nSaved to {file} (not approved). Read them, then make them with:\n"
+          f"  py -m modal run tamil_songs_app.py --go --approve --file {file}")
+
+
 @app.local_entrypoint()
 def main(file: str = "tamil_songs/test_songs.json", go: bool = False, only: str = "",
-         out_dir: str = "tamil_song_tests", approve: bool = False):
+         out_dir: str = "tamil_song_tests", approve: bool = False, write: str = "",
+         mood: str = "sad"):
+    if write:
+        return _write(write, mood, "tamil_songs/gpt_songs.json")
     songs = S.load(os.path.join(HERE, file) if not os.path.isabs(file) else file)
     if only:
         songs = [s for s in songs if s["id"] == only]
