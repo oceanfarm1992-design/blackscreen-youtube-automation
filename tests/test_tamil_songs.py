@@ -1,0 +1,62 @@
+"""Tamil songs (Eleven Music): approval gate, plan, credits, lyric check."""
+import copy
+import json
+import os
+import sys
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(REPO, "tamil_songs"))
+import songs as S  # noqa: E402
+
+SONGS = S.load(os.path.join(REPO, "tamil_songs", "test_songs.json"))
+
+
+def test_nothing_is_made_before_approval():
+    for song in SONGS:
+        assert any("not approved" in p for p in S.problems(song))
+        ok = dict(song, approved=True)
+        assert S.problems(ok) == [], (song["id"], S.problems(ok))
+
+
+def test_lyrics_are_tamil_only_and_styles_never_imitate():
+    bad = copy.deepcopy(SONGS[0])
+    bad["approved"] = True
+    bad["sections"][0]["lines"].append("feel the music 2026")
+    bad["styles"].append("in the style of a famous singer")
+    found = " ".join(S.problems(bad))
+    assert "only Tamil" in found and "imitating" in found
+
+
+def test_songs_are_short_and_cheap():
+    for song in SONGS:
+        assert 60 <= S.seconds(song) <= 120
+    assert S.credits(SONGS) == round(270 / 60 * 900)          # 3 x 90 s ~ 4,050 credits
+
+
+def test_composition_plan_shape():
+    plan = S.composition_plan(SONGS[0])
+    assert "Tamil lyrics, sung in Tamil" in plan["positive_global_styles"]
+    assert "English vocals" in plan["negative_global_styles"]
+    assert [s["duration_ms"] for s in plan["sections"]] == [25000, 25000, 18000, 22000]
+    assert all(s["lines"] for s in plan["sections"])
+    json.dumps(plan, ensure_ascii=False)                       # serialisable
+
+
+def test_lyric_match():
+    text = S.lyrics_text(SONGS[0])
+    assert S.lyric_match(text, text) == 1.0
+    assert S.lyric_match(text, "Hello world 123") == 0.0
+    half = text[: len(text) // 2]
+    assert 0.3 < S.lyric_match(text, half) < 0.7
+    assert S.verdict(0.9) == "clear" and S.verdict(0.2).startswith("unclear")
+
+
+def test_api_key_from_any_eleven_name():
+    assert S.api_key({"ELEVENLAPS_API": " k1 "}) == "k1"
+    assert S.api_key({"ELEVENLABS_API_KEY": "k2"}) == "k2"
+    assert S.api_key({"ELEVEN_SOMETHING": "k3"}) == "k3"
+    try:
+        S.api_key({"OTHER": "x"})
+        raise AssertionError("should have failed")
+    except KeyError:
+        pass
