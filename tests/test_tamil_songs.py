@@ -78,16 +78,21 @@ def test_songs_carry_the_reference_energy():
 SAD = S.load(os.path.join(REPO, "tamil_songs", "sad_songs.json"))
 
 
-def test_sad_songs_carry_the_reference_mood():
-    """Like the user's 'sad but motivational' reference: slow (~70-76 bpm),
-    voice upfront, soft accompaniment, almost no bass, quiet mix -- and a
-    hopeful chorus. Original lyrics; nothing copied."""
+def test_sad_songs_are_sung_songs_not_stories():
+    """Sad but motivational, and a SONG: short rhyming lines, a repeated hook,
+    held notes, 'sung, not spoken' -- the first version came out like a
+    story read aloud (long prose lines, voice almost alone)."""
     for song in SAD:
         assert S.problems(dict(song, approved=True)) == [], song["id"]
         styles = " ".join(song["styles"]).lower()
         bpm = int(re.search(r"(\d+) bpm", styles).group(1))
-        assert 60 <= bpm <= 80, song["id"]
-        assert "solo vocal" in styles and "almost no bass" in styles and "quiet" in styles
-        assert "heavy drums" in song["avoid"] and "loud" in song["avoid"]
+        assert 70 <= bpm <= 90, song["id"]
+        assert "not spoken" in styles and "sustained" in styles and "singable chorus" in styles
+        assert {"spoken word", "narration"} <= set(song["avoid"])
+        lines = [l for sec in song["sections"] for l in sec["lines"]]
+        assert max(len(l.replace(" ", "")) for l in lines) <= 30, "short, singable lines"
+        chorus = next(sec for sec in song["sections"] if sec["name"] == "Chorus")["lines"]
+        final = next(sec for sec in song["sections"] if sec["name"] == "Final Chorus")["lines"]
+        assert chorus[0] == final[0], "the hook comes back"
         assert 80 <= S.seconds(song) <= 100
     assert S.credits(SAD) <= 4500
