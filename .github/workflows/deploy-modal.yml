@@ -1,0 +1,47 @@
+name: deploy-modal
+
+# Redeploys the live Modal app (modal_app.py, app "blackscreen-youtube") whenever
+# modal-live changes, so a schedule or code change goes live without a PC.
+# Deployment only: it uploads the code to Modal and returns in a minute or two.
+# All rendering and uploading runs on Modal, never on GitHub's runners.
+#
+# Needs repository secrets MODAL_TOKEN_ID and MODAL_TOKEN_SECRET
+# (modal.com -> Settings -> API Tokens).
+
+on:
+  push:
+    branches: [modal-live]
+    paths-ignore:
+      - "**.md"
+      - "tamil_songs/**"
+      - "tamil_songs_app.py"
+      - "tests/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-modal
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install the Modal client
+        run: pip install --upgrade modal
+      - name: Deploy modal_app.py
+        env:
+          MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+          MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+        run: |
+          if [ -z "$MODAL_TOKEN_ID" ] || [ -z "$MODAL_TOKEN_SECRET" ]; then
+            echo "::error::Add MODAL_TOKEN_ID and MODAL_TOKEN_SECRET as repository secrets."
+            exit 1
+          fi
+          modal deploy modal_app.py
