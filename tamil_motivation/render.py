@@ -147,6 +147,14 @@ def subscribe_card(size: int = 58) -> tuple:
     return out_p, out_a
 
 
+def logo_sprite() -> tuple:
+    """(premultiplied RGB, alpha) of the channel's logo mark."""
+    import logo as LG
+    arr = np.asarray(LG.image(), np.float32)
+    alpha = arr[..., 3] / 255
+    return arr[..., :3] * alpha[..., None], alpha
+
+
 def brand_sprite(font) -> tuple:
     w = int(font.getlength(BRAND)) + 40
     img = Image.new("L", (w, int(font.size * 1.6)))
@@ -246,6 +254,9 @@ def frames(picture, depth, lines, spans, D, seed, topic="neutral"):
     rays, vign, sparkles = rays_mask(), vignette(), Sparkles(seed)
     nexts = [s for s, _ in spans[1:]] + [spans[-1][1] + LAST_LINE_HOLD]
     card = subscribe_card()
+    mark = logo_sprite()
+    import logo as LG
+    mark_x, mark_y = LG.position(W)
     card_start = spans[-1][1] + LAST_LINE_HOLD + CARD_GAP
     for i in range(n):
         t = i / FPS
@@ -271,6 +282,7 @@ def frames(picture, depth, lines, spans, D, seed, topic="neutral"):
         ck = float(np.clip((t - card_start) / CARD_FADE, 0, 1))
         if ck > 0:
             blend(f, card[0], card[1], (W - card[1].shape[1]) // 2, CARD_Y, ck)
+        blend(f, mark[0], mark[1], mark_x, mark_y)
         blend(f, brand[0], brand[1], (W - brand[1].shape[1]) // 2, 170)
         progress_bar(f, spans, t, cur, acc)
         yield f

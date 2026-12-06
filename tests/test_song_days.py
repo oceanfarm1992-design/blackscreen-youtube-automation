@@ -105,3 +105,22 @@ def test_end_cards_draw_english_and_tamil_with_fonts_that_have_the_letters():
     assert card.size == (SP.W, SP.H) and card.getchannel("A").getbbox() is not None
     box = card.getchannel("A").getbbox()
     assert box[1] > 1000 and box[3] < 1700                              # below the lyric, above the channel name
+
+
+def test_every_tamil_video_carries_the_channel_logo_mark():
+    import logo as LG
+    from PIL import Image
+    im = Image.open(LG.PATH)
+    assert im.mode == "RGBA" and im.size[0] == im.size[1] >= 400
+    assert im.getpixel((2, 2))[3] == 0 and im.getpixel((im.width // 2, im.height // 2))[3] == 255   # round, clear corners
+    mark = LG.image()
+    assert mark.size == (LG.SIZE, LG.SIZE) and max(mark.getchannel("A").getdata()) <= int(255 * LG.OPACITY) + 1
+    x, y = LG.position(SP.W)
+    assert x + LG.SIZE <= SP.W - 20 and 150 < y and y + LG.SIZE < 600           # on screen, below the status bar
+    layer = SP._logo_layer()
+    assert layer.size == (SP.W, SP.H) and layer.getchannel("A").getbbox()[0] >= x - 1
+    import render as R
+    prem, alpha = R.logo_sprite()
+    assert alpha.shape == (LG.SIZE, LG.SIZE) and alpha.max() > 0.9
+    # the song title is drawn below the mark, never under it
+    assert SP.TITLE_Y - 87 > y + LG.SIZE

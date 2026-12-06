@@ -184,6 +184,16 @@ def _glow_text(text, size, cy, fill=(255, 255, 255), glow=(255, 120, 30), width=
     return out
 
 
+def _logo_layer():
+    """A transparent frame-size layer with the channel's logo mark in place."""
+    import logo as LG
+    from PIL import Image
+    layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    layer.alpha_composite(LG.image(), LG.position(W))
+    return layer
+
+
+TITLE_Y = 520          # centre of the song title: below the channel's logo mark
 CARD_SECONDS = 5.0     # the subscribe card shows for the last 5 seconds of a song
 
 
@@ -214,8 +224,9 @@ def render(audio: str, lines: list, title: str, out: str, workdir: str, seed: in
                     "--duration-seconds", f"{length:.2f}", "--width", str(W), "--height", str(H),
                     "--color", "ff6a1a", "--icon", blank, "--topic", "fire", "--seed", str(seed),
                     "--variant", str(seed % 7), "--out", bg], check=True)
-    static = Image.alpha_composite(_glow_text(title, 120, 300, fill=(255, 214, 120)),
+    static = Image.alpha_composite(_glow_text(title, 120, TITLE_Y, fill=(255, 214, 120)),
                                    _glow_text("உங்கள் இலக்கை நோக்கி", 46, 1700, glow=(0, 0, 0)))
+    static = Image.alpha_composite(static, _logo_layer())
     static.save(os.path.join(workdir, "static.png"))
     t = f"{length + 0.1:.2f}"
     inputs = ["-i", bg, "-loop", "1", "-t", t, "-i", os.path.join(workdir, "static.png")]
