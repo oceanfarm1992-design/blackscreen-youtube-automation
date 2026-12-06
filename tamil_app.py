@@ -31,6 +31,8 @@ from datetime import date
 import modal
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "tamil_motivation"))
+import tiktok as TT  # noqa: E402  (TikTok through Zernio; never raises)
 APP_DIR = "/root/app"
 PICTURE_DIR, MUSIC_DIR, VOICE_DIR = "/pictures", "/music", "/voice"
 AUTO_DIR = "/auto"
@@ -80,6 +82,17 @@ render_image = _code(
                  "google-api-python-client>=2.201.0,<3", "requests>=2.32,<3"))
 PUBLISH_SECRETS = [modal.Secret.from_name(n) for n in ("yt-client", "yt-tamil", "Facebook")]
 SONG_SECRET = modal.Secret.from_name("elevenlabs")
+# The TikTok key (TIK_ZERNIO_API) may sit in any secret the app already has, or in a
+# separate one with one of these names; those that exist when deploying are attached.
+TIKTOK_SECRET_NAMES = ("zernio", "Zernio", "tiktok", "TikTok", "tik-zernio", "tik_zernio",
+                       "TIK_ZERNIO_API", "tik-zernio-api")
+
+
+def _tiktok_secrets() -> list:
+    if not modal.is_local():          # in a container the deployed function already has them
+        return []
+    existing = {x.name for x in modal.Secret.objects.list()}
+    return [modal.Secret.from_name(n) for n in TIKTOK_SECRET_NAMES if n in existing]
 writer_image = _code(modal.Image.debian_slim(python_version="3.11").pip_install("openai>=1.40,<3"))
 
 
@@ -289,17 +302,19 @@ def _song_day(day: date, log):
             video_id = U.upload_video(yt, out, meta["title"], meta["description"], meta["tags"],
                                       category_id=SP.YT_CATEGORY, privacy="public", synthetic=True)
         fb = P.upload_facebook(out, meta) if video_id else "skipped: not uploaded to YouTube"
+        tt = (TT.post_video(out, meta, "song", log=log) if video_id
+              else "skipped: not uploaded to YouTube")
     posted.append(song["id"])
     SP.save_json(SONGS_POSTED, posted)
     done[day.isoformat()] = song["id"]
     SP.save_json(SONG_DAYS_DONE, done)
     auto_volume.commit()
-    log(f"{day}: song {song['id']} -> https://youtu.be/{video_id} | facebook {fb}")
+    log(f"{day}: song {song['id']} -> https://youtu.be/{video_id} | facebook {fb} | tiktok {tt}")
     return {"day": day.isoformat(), "song": song["id"], "title": song["title"],
-            "youtube": video_id, "facebook": fb, "lyrics_clear": check["match"]}
+            "youtube": video_id, "facebook": fb, "tiktok": tt, "lyrics_clear": check["match"]}
 
 
-@app.function(image=render_image, secrets=PUBLISH_SECRETS + [SONG_SECRET],
+@app.function(image=render_image, secrets=PUBLISH_SECRETS + [SONG_SECRET] + _tiktok_secrets(),
               volumes={PICTURE_DIR: pictures, MUSIC_DIR: music, AUTO_DIR: auto_volume},
               cpu=4.0, memory=8192, timeout=3600)
 def daily(day_iso: str) -> dict:
@@ -339,8 +354,9 @@ def daily(day_iso: str) -> dict:
     meta = P.metadata(script)
     video_id = P.upload_youtube(out, meta, log=log)
     fb = P.upload_facebook(out, meta) if video_id else "skipped: not uploaded to YouTube"
+    tt = TT.post_video(out, meta, "short", log=log) if video_id else "skipped: not uploaded to YouTube"
     left = P.scripts_left(scripts, day, fallback_days)
-    log(f"{day}: {script['id']} -> https://youtu.be/{video_id} | facebook {fb} | "
+    log(f"{day}: {script['id']} -> https://youtu.be/{video_id} | facebook {fb} | tiktok {tt} | "
         f"{left} script(s) left")
     if left <= REFILL_WHEN_LEFT:
         _refill(day_iso, log)
@@ -351,7 +367,24 @@ def daily(day_iso: str) -> dict:
         except Exception as e:  # noqa: BLE001
             log(f"refill_songs failed ({type(e).__name__}: {e}); tomorrow tries again")
     return {"day": day_iso, "script": script["id"], "youtube": video_id, "facebook": fb,
-            "scripts_left": left, **report}
+            "tiktok": tt, "scripts_left": left, **report}
+
+
+@app.function(image=render_image, secrets=PUBLISH_SECRETS + _tiktok_secrets(), cpu=0.25, timeout=300)
+def tiktok_check() -> dict:
+    """Does the Zernio key work, and which TikTok account will be posted to?
+    (modal run tamil_app.py::tiktok_check) -- posts nothing."""
+    import tiktok as T
+    key = T.api_key()
+    if not key:
+        return {"ok": False, "why": "no TIK_ZERNIO_API in this app's secrets (see MODAL notes)"}
+    try:
+        accounts = T.list_accounts(key)
+    except Exception as e:  # noqa: BLE001
+        return {"ok": False, "why": f"{type(e).__name__}: {e}"}
+    account, why = T.pick_account(accounts)
+    return {"ok": bool(account), "will_post_to": account, "why": why,
+            "connected": [{"platform": a["platform"], "name": a["name"], "id": a["id"]} for a in accounts]}
 
 
 @app.local_entrypoint()

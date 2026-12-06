@@ -1,0 +1,36 @@
+name: modal-tools
+
+# Manual, light checks that run on Modal (nothing is rendered or posted here):
+#   tiktok_check -- does the Zernio key work, which TikTok account will be used?
+on:
+  workflow_dispatch:
+    inputs:
+      tool:
+        description: "Which check to run"
+        type: choice
+        options: [tiktok_check]
+        default: tiktok_check
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: pip install --upgrade modal
+      - name: Run the check on Modal
+        env:
+          MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+          MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+          TOOL: ${{ github.event.inputs.tool }}
+        run: |
+          case "$TOOL" in
+            tiktok_check) modal run tamil_app.py::tiktok_check ;;
+            *) echo "unknown tool"; exit 1 ;;
+          esac
