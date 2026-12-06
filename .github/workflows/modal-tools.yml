@@ -1,8 +1,13 @@
 name: modal-tools
 
-# Manual, light checks that run on Modal (nothing is rendered or posted here):
+# Light checks that run on Modal (nothing is rendered or posted here):
 #   tiktok_check -- does the Zernio key work, which TikTok account will be used?
+# Runs when tools/run-tiktok-check changes on modal-live (edit the number in it),
+# or by hand from the Actions tab once this file is on the default branch.
 on:
+  push:
+    branches: [modal-live]
+    paths: ["tools/run-tiktok-check"]
   workflow_dispatch:
     inputs:
       tool:
@@ -28,7 +33,7 @@ jobs:
         env:
           MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
           MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
-          TOOL: ${{ github.event.inputs.tool }}
+          TOOL: ${{ github.event.inputs.tool || 'tiktok_check' }}
         run: |
           case "$TOOL" in
             tiktok_check) modal run tamil_app.py::tiktok_check ;;
