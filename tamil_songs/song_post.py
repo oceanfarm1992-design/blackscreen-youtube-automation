@@ -99,12 +99,13 @@ def next_themes(bank: list, count: int = REFILL_COUNT) -> list:
 
 
 def metadata(song: dict) -> dict:
+    import publish as P  # tamil_motivation: the channel's shared subscribe line
     lyrics = "\n".join(l for sec in song["sections"] for l in sec["lines"]
                        if sec["name"] not in ("Intro Chant", "Pre-Chorus"))
     title = f"{song['title']} 🔥 | Tamil Motivational Song | உங்கள் இலக்கை நோக்கி #shorts"
     description = (f"{song['title']} 🔥\n\n{lyrics}\n\n"
                    "உங்கள் இலக்கை நோக்கி — இன்று ஒரு உற்சாகப் பாடல். பிடித்திருந்தால் Subscribe "
-                   "செய்து, பகிருங்கள். 🙏\n\n" f"{DISCLOSURE}\n\n" + " ".join(HASHTAGS))
+                   "செய்து, பகிருங்கள். 🙏\n\n" f"{P.SUBSCRIBE_LINE}\n\n" f"{DISCLOSURE}\n\n" + " ".join(HASHTAGS))
     return {"title": title[:100], "description": description[:4900],
             "tags": TAGS + [song.get("meaning", "") + " tamil song"]}
 

@@ -20,6 +20,10 @@ TAGS = ["tamil motivation", "tamil motivational speech", "tamil quotes",
         "தன்னம்பிக்கை", BRAND]
 # Diplomatic AI disclosure (as on the music channels): the voice is the
 # creator's own, recreated with AI; the scene and music are AI-made.
+# Added to every description (Shorts and songs), in Tamil and English.
+SUBSCRIBE_LINE = ("இன்னும் Subscribe செய்யவில்லை என்றால், தினமும் தமிழில் வரும் ஊக்கத்தைத் "
+                  "தவறவிடுவீர்கள்! 🔔\n"
+                  "If you are not subscribed to us, you will miss our daily motivation in Tamil. 🔔")
 DISCLOSURE = ("🎙️ குரல்: எங்கள் சொந்தக் குரலிலிருந்து AI உதவியுடன் உருவாக்கப்பட்டது. "
               "பின்னணிக் காட்சியும் இசையும் AI மூலம் உருவாக்கப்பட்டவை.\n"
               "Voice recreated with AI from our own voice; the scene and music are AI-generated.")
@@ -49,6 +53,7 @@ def metadata(script: dict) -> dict:
     description = (f"{body}\n\n"
                    f"{BRAND} — தினமும் ஒரு நம்பிக்கை வார்த்தை. "
                    f"பிடித்திருந்தால் Subscribe செய்து, உங்கள் நண்பர்களுடன் பகிருங்கள். 🙏\n\n"
+                   f"{SUBSCRIBE_LINE}\n\n"
                    f"{DISCLOSURE}\n\n{tags_line}")
     return {"title": title[:100], "description": description[:4900],
             "tags": TAGS + [script["theme_en"].lower() + " tamil"]}

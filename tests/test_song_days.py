@@ -5,6 +5,7 @@ from datetime import date, timedelta
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, "tamil_songs"))
+sys.path.insert(0, os.path.join(REPO, "tamil_motivation"))
 import song_post as SP  # noqa: E402
 import songs as S  # noqa: E402
 
@@ -75,3 +76,13 @@ def test_automatic_songs_start_with_the_two_tested_songs(tmp_path):
     assert SP.next_song(bank, [])["title"] == "நீயே நாயகன்"
     SP.save_json(str(tmp_path / "songs_bank.json"), bank[:1])
     assert len(SP.load_bank(str(tmp_path / "songs_bank.json"), os.path.join(REPO, "tamil_songs"))) == 1
+
+
+def test_every_tamil_description_asks_to_subscribe():
+    import publish as P
+    assert "If you are not subscribed to us, you will miss our daily motivation in Tamil." in P.SUBSCRIBE_LINE
+    assert "Subscribe" in P.SUBSCRIBE_LINE
+    assert P.SUBSCRIBE_LINE in SP.metadata(SONG)["description"]
+    script = {"lines": ["நேரம் யாருக்காகவும் காத்திருப்பதில்லை.", P.SIGN_OFF] if hasattr(P, "SIGN_OFF") else ["x."],
+              "hook": "ஒரு தலைப்பு 🔑", "hashtag": "#நேரம்", "theme_en": "time"}
+    assert P.SUBSCRIBE_LINE in P.metadata(script)["description"]
