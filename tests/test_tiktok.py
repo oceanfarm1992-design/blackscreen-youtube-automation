@@ -131,3 +131,12 @@ def test_the_confirmed_page_is_the_one_that_posts(tmp_path):
     # a different account is never used, even if it is the only one connected
     only_other = FakeZernio(accounts=[accounts[1]])
     assert "not among" in T.post_video(_video(tmp_path), META, env={"TIK_ZERNIO_API": "k"}, call=only_other)
+
+
+def test_the_tiktok_test_posts_only_to_tiktok_and_only_once_a_day():
+    src = open(os.path.join(REPO, "tamil_app.py"), encoding="utf-8").read()
+    body = src[src.index("def tiktok_test("):src.index("def tiktok_check(")]
+    assert "TT.post_video(" in body and "upload_youtube" not in body and "upload_facebook" not in body
+    assert "already tested" in body and "TIKTOK_TEST_DONE" in body        # a repeat does nothing
+    wf = open(os.path.join(REPO, ".github", "workflows", "modal-tools.yml")).read()
+    assert "tools/run-tiktok-test" in wf and "tiktok_test" in wf

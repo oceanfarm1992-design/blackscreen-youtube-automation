@@ -370,6 +370,43 @@ def daily(day_iso: str) -> dict:
             "tiktok": tt, "scripts_left": left, **report}
 
 
+TIKTOK_TEST_DONE = f"{AUTO_DIR}/tiktok_test_done.json"
+
+
+@app.function(image=render_image, secrets=PUBLISH_SECRETS + _tiktok_secrets(),
+               volumes={PICTURE_DIR: pictures, MUSIC_DIR: music, AUTO_DIR: auto_volume},
+               cpu=4.0, memory=8192, timeout=3600)
+def tiktok_test(day_iso: str) -> dict:
+    """One-off: make the day's motivational Short again and post it to TikTok
+    ONLY (not YouTube, not Facebook; no script is used up). Runs once per
+    day: asking again for the same day does nothing."""
+    import logging
+
+    import publish as P
+    import song_post as SP
+    log = logging.getLogger("tamil").info
+    logging.basicConfig(level=logging.INFO)
+    day = date.fromisoformat(day_iso)
+    auto_volume.reload()
+    done = SP.load_json(TIKTOK_TEST_DONE, {})
+    if day_iso in done:
+        res = {"day": day_iso, "status": "already tested", "tiktok": done[day_iso]}
+    else:
+        script = P.script_for(_load_scripts(), day, SP.load_json(FALLBACK_DAYS, []))
+        if not script:
+            res = {"day": day_iso, "status": "no script for that day"}
+        else:
+            out = f"/tmp/{script['id']}_tiktok.mp4"
+            _make(script, day, out)
+            tt = TT.post_video(out, P.metadata(script), "short", log=log)
+            done[day_iso] = tt
+            SP.save_json(TIKTOK_TEST_DONE, done)
+            auto_volume.commit()
+            res = {"day": day_iso, "script": script["id"], "tiktok": tt}
+    print("TIKTOK_TEST " + json.dumps(res, ensure_ascii=False))
+    return res
+
+
 @app.function(image=render_image, secrets=PUBLISH_SECRETS + _tiktok_secrets(), cpu=0.25, timeout=300)
 def tiktok_check() -> dict:
     """Does the Zernio key work, and which TikTok account will be posted to?

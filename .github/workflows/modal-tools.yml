@@ -2,18 +2,20 @@ name: modal-tools
 
 # Light checks that run on Modal (nothing is rendered or posted here):
 #   tiktok_check -- does the Zernio key work, which TikTok account will be used?
-# Runs when tools/run-tiktok-check changes on modal-live (edit the number in it),
-# or by hand from the Actions tab once this file is on the default branch.
+#   tiktok_test  -- post today's motivational Short to TikTok only (once per day)
+# Runs when tools/run-tiktok-check or tools/run-tiktok-test changes on modal-live
+# (edit the number in the file), or by hand from the Actions tab once this file
+# is on the default branch.
 on:
   push:
     branches: [modal-live]
-    paths: ["tools/run-tiktok-check"]
+    paths: ["tools/run-tiktok-check", "tools/run-tiktok-test"]
   workflow_dispatch:
     inputs:
       tool:
         description: "Which check to run"
         type: choice
-        options: [tiktok_check]
+        options: [tiktok_check, tiktok_test]
         default: tiktok_check
 
 permissions:
@@ -22,9 +24,11 @@ permissions:
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
@@ -33,9 +37,13 @@ jobs:
         env:
           MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
           MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
-          TOOL: ${{ github.event.inputs.tool || 'tiktok_check' }}
+          TOOL: ${{ github.event.inputs.tool }}
         run: |
+          if [ -z "$TOOL" ]; then      # a push: the trigger file that changed says which tool
+            if git diff --name-only HEAD~1 HEAD | grep -q "tools/run-tiktok-test"; then TOOL=tiktok_test; else TOOL=tiktok_check; fi
+          fi
           case "$TOOL" in
             tiktok_check) modal run tamil_app.py::tiktok_check ;;
+            tiktok_test) modal run tamil_app.py::tiktok_test --day-iso "$(date -u +%F)" ;;
             *) echo "unknown tool"; exit 1 ;;
           esac
