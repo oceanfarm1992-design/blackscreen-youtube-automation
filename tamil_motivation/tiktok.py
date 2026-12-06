@@ -25,7 +25,8 @@ ACCOUNT_ENV = "TIK_ZERNIO_ACCOUNT"
 # account's id or name once the owner has said it is the Tamil page (or set
 # TIK_ZERNIO_ACCOUNT in the Modal secret). A first-time key shows what is
 # connected (tiktok_check) -- it must never start posting to the wrong page.
-CONFIRMED_ACCOUNT = ""
+# Confirmed by the owner on 2026-12-06: Zernio account "premium_product5" is the Tamil page.
+CONFIRMED_ACCOUNT = "6b151ac7a83455719797a5f0"
 TIMEOUT = 120
 CAPTION_MAX = 2000          # TikTok's limit is 2,200
 FAILED = ("failed", "error", "rejected", "cancelled")

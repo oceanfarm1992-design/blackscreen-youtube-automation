@@ -58,7 +58,8 @@ def test_the_whole_flow(tmp_path):
     assert all(c[3] == "sk_test" for c in fake.calls if c[0] != "PUT")
 
 
-def test_no_key_or_no_account_never_raises(tmp_path):
+def test_no_key_or_no_account_never_raises(tmp_path, monkeypatch):
+    monkeypatch.setattr(T, "CONFIRMED_ACCOUNT", "")                # as before the owner confirmed
     assert T.post_video(_video(tmp_path), META, env={}, call=FakeZernio()).startswith("skipped: no TIK_ZERNIO_API")
     none = FakeZernio(accounts=[{"_id": "a", "platform": "instagram", "username": "x"}])
     assert "no TikTok account" in T.post_video(_video(tmp_path), META, env={"TIK_ZERNIO_API": "k"}, call=none)
@@ -119,5 +120,14 @@ def test_tamil_app_posts_to_tiktok_after_facebook_and_only_after_youtube():
     assert src.count("if video_id") >= 4                                  # no cross-posting a skipped duplicate
 
 
-def test_nothing_is_confirmed_by_default():
-    assert T.CONFIRMED_ACCOUNT == ""        # the owner confirms the page before anything posts
+def test_the_confirmed_page_is_the_one_that_posts(tmp_path):
+    assert T.CONFIRMED_ACCOUNT == "6b151ac7a83455719797a5f0"           # premium_product5, confirmed by the owner
+    accounts = [{"_id": "6b151ac7a83455719797a5f0", "platform": "tiktok", "username": "premium_product5"},
+                {"_id": "other", "platform": "tiktok", "username": "someone_else"}]
+    fake = FakeZernio(accounts=accounts)
+    out = T.post_video(_video(tmp_path), META, "song", env={"TIK_ZERNIO_API": "k"}, call=fake, log=lambda *_: None)
+    assert out == "posted"
+    assert fake.calls[-1][2]["platforms"] == [{"platform": "tiktok", "accountId": "6b151ac7a83455719797a5f0"}]
+    # a different account is never used, even if it is the only one connected
+    only_other = FakeZernio(accounts=[accounts[1]])
+    assert "not among" in T.post_video(_video(tmp_path), META, env={"TIK_ZERNIO_API": "k"}, call=only_other)
