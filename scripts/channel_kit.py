@@ -712,13 +712,16 @@ def produce_one(ch, theme, fmt, out_dir, seed, run_date, volume=None, hours=None
     run([sys.executable, ch.script("make_metadata.py"),
          "--theme", key, "--format", fmt, "--out", meta] + vol + hrs + ai)
     import production_notes  # what was made for THIS video (true facts), under the first line
-    production_notes.add_to_metadata(meta, production_notes.build(
+    notes_text = production_notes.build(
         theme, fmt, volume, run_date, seed, engine, ai_layers, model, bool(scene),
         production_notes.scene_prompt_for(bank_key, theme["name"], T.topic_for(key)),
         hours=hours, duration=duration, audio_loop_s=LONG_AUDIO_LOOP_SECONDS,
-        segment_s=LONG_SEGMENT_SECONDS))
-    import llm_copy  # optional unique opening paragraph (OPENROUTER_API_KEY)
-    llm_copy.enrich_metadata(meta, T.BRAND_NAME, theme, fmt, volume, seed)
+        segment_s=LONG_SEGMENT_SECONDS)
+    production_notes.add_to_metadata(meta, notes_text)
+    import gpt_copy  # creative text for THIS video (OPEN_AI_API), checked in code
+    if not gpt_copy.enrich_metadata(meta, theme, fmt, volume, seed, notes_text):
+        import llm_copy  # fallback: optional OpenRouter paragraph (OPENROUTER_API_KEY)
+        llm_copy.enrich_metadata(meta, T.BRAND_NAME, theme, fmt, volume, seed)
 
     if fmt == "long" and thumbnail is None:
         thumbnail = make_feature_thumbnail(ch, key, thumb, seed, volume, label, scene)

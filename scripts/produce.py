@@ -195,14 +195,17 @@ def produce_one(theme, fmt, out_dir, hours, seed, run_date, volume=None, bank=Fa
 
     import production_notes  # what was made for THIS video (true facts), under the first line
     layers_text = (ai_layers if fmt == "short" else (ai[-1] if ai else None))
-    production_notes.add_to_metadata(meta, production_notes.build(
+    notes_text = production_notes.build(
         theme, fmt, volume, run_date, seed, engine, layers_text, model, bool(scene),
         production_notes.scene_prompt_for(bank_key, theme["name"], T.topic_for(key)),
         hours=hours if fmt == "long" else None,
         duration=SHORT_SECONDS if fmt == "short" else hours * 3600,
-        audio_loop_s=LONG_LOOP_SECONDS, segment_s=LONG_SEGMENT_SECONDS))
-    import llm_copy  # optional unique opening paragraph (OPENROUTER_API_KEY)
-    llm_copy.enrich_metadata(meta, T.BRAND_NAME, theme, fmt, volume, seed)
+        audio_loop_s=LONG_LOOP_SECONDS, segment_s=LONG_SEGMENT_SECONDS)
+    production_notes.add_to_metadata(meta, notes_text)
+    import gpt_copy  # creative text for THIS video (OPEN_AI_API), checked in code
+    if not gpt_copy.enrich_metadata(meta, theme, fmt, volume, seed, notes_text):
+        import llm_copy  # fallback: optional OpenRouter paragraph (OPENROUTER_API_KEY)
+        llm_copy.enrich_metadata(meta, T.BRAND_NAME, theme, fmt, volume, seed)
 
     # Long-form gets this upload's own version of the per-theme scenic
     # thumbnail. Shorts use an auto-selected video frame — skip the custom
