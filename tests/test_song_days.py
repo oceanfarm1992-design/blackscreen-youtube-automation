@@ -86,3 +86,22 @@ def test_every_tamil_description_asks_to_subscribe():
     script = {"lines": ["நேரம் யாருக்காகவும் காத்திருப்பதில்லை.", P.SIGN_OFF] if hasattr(P, "SIGN_OFF") else ["x."],
               "hook": "ஒரு தலைப்பு 🔑", "hashtag": "#நேரம்", "theme_en": "time"}
     assert P.SUBSCRIBE_LINE in P.metadata(script)["description"]
+
+
+def test_end_cards_draw_english_and_tamil_with_fonts_that_have_the_letters():
+    import mixed_text as MT
+    import render as R
+    import publish as P
+    f = MT.fonts(50)
+    assert MT.font_for("Subscribe", f) is f[1] and MT.font_for("செய்யவில்லை", f) is f[0]
+    assert R.SUBSCRIBE_TEXT == P.SUBSCRIBE_TEXT                       # one wording everywhere
+    assert "Subscribe" in P.SUBSCRIBE_TEXT and P.SUBSCRIBE_TEXT in P.SUBSCRIBE_LINE
+    rows = MT.wrap(P.SUBSCRIBE_TEXT, MT.fonts(58), 900)
+    assert all(MT.row_width(r, MT.fonts(58)) <= 900 for r in rows) and 2 <= len(rows) <= 5
+    prem, alpha = R.subscribe_card()
+    assert alpha.max() > 0.9 and alpha.shape[0] > 300 and prem.shape[:2] == alpha.shape
+    assert R.OUTRO >= R.CARD_SECONDS + R.LAST_LINE_HOLD                # time for the card to be read
+    card = SP._subscribe_card()
+    assert card.size == (SP.W, SP.H) and card.getchannel("A").getbbox() is not None
+    box = card.getchannel("A").getbbox()
+    assert box[1] > 1000 and box[3] < 1700                              # below the lyric, above the channel name

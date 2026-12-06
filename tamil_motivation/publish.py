@@ -20,9 +20,11 @@ TAGS = ["tamil motivation", "tamil motivational speech", "tamil quotes",
         "தன்னம்பிக்கை", BRAND]
 # Diplomatic AI disclosure (as on the music channels): the voice is the
 # creator's own, recreated with AI; the scene and music are AI-made.
-# Added to every description (Shorts and songs), in Tamil and English.
-SUBSCRIBE_LINE = ("இன்னும் Subscribe செய்யவில்லை என்றால், தினமும் தமிழில் வரும் ஊக்கத்தைத் "
-                  "தவறவிடுவீர்கள்! 🔔\n"
+# The subscribe ask: in every description (Tamil + English) and, as SUBSCRIBE_TEXT,
+# on screen at the end of every video (render.py for Shorts, song_post.py for songs).
+SUBSCRIBE_TEXT = ("இன்னும் Subscribe செய்யவில்லை என்றால், தினமும் தமிழில் வரும் "
+                  "ஊக்கத்தைத் தவறவிடுவீர்கள்!")
+SUBSCRIBE_LINE = (SUBSCRIBE_TEXT + " 🔔\n"
                   "If you are not subscribed to us, you will miss our daily motivation in Tamil. 🔔")
 DISCLOSURE = ("🎙️ குரல்: எங்கள் சொந்தக் குரலிலிருந்து AI உதவியுடன் உருவாக்கப்பட்டது. "
               "பின்னணிக் காட்சியும் இசையும் AI மூலம் உருவாக்கப்பட்டவை.\n"

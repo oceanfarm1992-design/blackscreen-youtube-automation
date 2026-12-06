@@ -162,34 +162,44 @@ FONT_DIR = "/usr/share/fonts/truetype/noto"
 
 
 def _glow_text(text, size, cy, fill=(255, 255, 255), glow=(255, 120, 30), width=920):
-    from PIL import Image, ImageDraw, ImageFilter, ImageFont
-    font = ImageFont.truetype(os.path.join(FONT_DIR, "NotoSansTamil-Bold.ttf"), size,
-                              layout_engine=ImageFont.Layout.RAQM)
+    import mixed_text as MT  # Tamil and English words, each in a font that has them
+    from PIL import Image, ImageDraw, ImageFilter
+    f = MT.fonts(size)
+    rows = MT.wrap(text, f, width)
     img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
-    rows, cur = [], ""
-    for w in text.split():
-        t = (cur + " " + w).strip()
-        if d.textlength(t, font=font) <= width or not cur:
-            cur = t
-        else:
-            rows.append(cur)
-            cur = w
-    rows.append(cur)
     lh = int(size * 1.45)
     y0 = cy - lh * len(rows) // 2
     halo = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     hd = ImageDraw.Draw(halo)
     for i, r in enumerate(rows):
-        x, y = (W - d.textlength(r, font=font)) / 2, y0 + i * lh
-        hd.text((x, y), r, font=font, fill=glow + (255,), stroke_width=10, stroke_fill=glow + (255,))
-        d.text((x + 4, y + 5), r, font=font, fill=(0, 0, 0, 170))
+        x, y = (W - MT.row_width(r, f)) / 2, y0 + i * lh
+        MT.draw_row(hd, r, f, x, y, fill=glow + (255,), stroke_width=10, stroke_fill=glow + (255,))
+        MT.draw_row(d, r, f, x + 4, y + 5, fill=(0, 0, 0, 170))
     out = Image.alpha_composite(halo.filter(ImageFilter.GaussianBlur(18)), img)
     d = ImageDraw.Draw(out)
     for i, r in enumerate(rows):
-        d.text(((W - d.textlength(r, font=font)) / 2, y0 + i * lh), r, font=font,
-               fill=fill + (255,), stroke_width=3, stroke_fill=(60, 20, 0, 255))
+        MT.draw_row(d, r, f, (W - MT.row_width(r, f)) / 2, y0 + i * lh, fill=fill + (255,),
+                    stroke_width=3, stroke_fill=(60, 20, 0, 255))
     return out
+
+
+CARD_SECONDS = 5.0     # the subscribe card shows for the last 5 seconds of a song
+
+
+def _subscribe_card():
+    """The closing card: the Tamil subscribe sentence (glowing) and a red SUBSCRIBE button."""
+    import publish as P
+    from PIL import Image, ImageDraw
+    img = _glow_text(P.SUBSCRIBE_TEXT, 52, 1290, glow=(255, 150, 60), width=980)
+    d = ImageDraw.Draw(img)
+    pw, ph, py = 520, 130, 1510
+    d.rounded_rectangle([(W - pw) // 2, py, (W + pw) // 2, py + ph], radius=ph // 2, fill=(225, 35, 45, 255))
+    import mixed_text as MT
+    font = MT.fonts(56)[1]
+    d.text(((W - d.textlength("SUBSCRIBE", font=font)) / 2, py + 30), "SUBSCRIBE", font=font,
+           fill=(255, 255, 255, 255))
+    return img
 
 
 def render(audio: str, lines: list, title: str, out: str, workdir: str, seed: int,
@@ -218,8 +228,15 @@ def render(audio: str, lines: list, title: str, out: str, workdir: str, seed: in
         filters.append(f"[{k + 2}:v]format=rgba,fade=t=in:st={s:.2f}:d=0.25:alpha=1,"
                        f"fade=t=out:st={max(s, e - 0.25):.2f}:d=0.25:alpha=1[l{k}]")
         filters.append(f"[v{k}][l{k}]overlay=0:0:enable='between(t,{s:.2f},{e:.2f})'[v{k + 1}]")
+    card = os.path.join(workdir, "subscribe.png")
+    _subscribe_card().save(card)
+    inputs += ["-loop", "1", "-t", t, "-i", card]
+    c = len(lines) + 2
+    start = max(0.0, length - CARD_SECONDS)
+    filters.append(f"[{c}:v]format=rgba,fade=t=in:st={start:.2f}:d=0.5:alpha=1[card]")
+    filters.append(f"[v{len(lines)}][card]overlay=0:0:enable='gte(t,{start:.2f})'[vend]")
     subprocess.run(["ffmpeg", "-loglevel", "error", "-y"] + inputs +
-                   ["-filter_complex", ";".join(filters), "-map", f"[v{len(lines)}]", "-map", "0:a",
+                   ["-filter_complex", ";".join(filters), "-map", "[vend]", "-map", "0:a",
                     "-c:v", "libx264", "-preset", "medium", "-crf", "19", "-pix_fmt", "yuv420p",
                     "-r", "30", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", out],
                    check=True)

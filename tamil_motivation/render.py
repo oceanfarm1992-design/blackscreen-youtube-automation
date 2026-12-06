@@ -21,7 +21,11 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
                                 "scripts"))
 
 W, H, FPS = 1080, 1920, 30
-INTRO, OUTRO, LINE_GAP = 0.6, 1.6, 0.7  # seconds
+INTRO, LINE_GAP = 0.6, 0.7  # seconds
+# After the last line: it fades out, then the subscribe card shows to the end.
+LAST_LINE_HOLD, CARD_GAP, CARD_SECONDS, CARD_FADE = 0.9, 0.1, 3.2, 0.4
+OUTRO = LAST_LINE_HOLD + CARD_GAP + CARD_SECONDS + 0.2  # seconds after the last line
+CARD_Y, PILL_Y = 840, 1130
 TEXT_WIDTH, TEXT_SIZE, BRAND_SIZE = 900, 74, 42
 TEXT_CENTER_Y = 930
 FADE_IN, FADE_OUT, LEAD = 0.35, 0.25, 0.12
@@ -35,6 +39,7 @@ BAR_Y, BAR_MARGIN, BAR_GAP, BAR_H = 1690, 150, 14, 8
 VOICE_LUFS, MUSIC_LUFS, FINAL_LUFS = -16, -27, -14
 DUCK_THRESHOLD, DUCK_RATIO = 0.05, 2.5
 BRAND = "உங்கள் இலக்கை நோக்கி"
+from publish import SUBSCRIBE_TEXT  # noqa: E402  (one wording for the card and the description)
 ACCENTS = [(255, 196, 70), (255, 105, 130), (180, 130, 255), (80, 220, 190),
            (100, 175, 255), (255, 150, 70)]
 WHITE = np.array([255, 255, 255], np.float32)
@@ -97,6 +102,49 @@ def text_sprite(text: str, accent: tuple, font) -> tuple:
     alpha = np.clip(np.maximum(np.maximum(mw, mc), g), 0, 1)
     prem = acc * g * (1 - mw - mc).clip(0, 1) + WHITE * mw + bright * mc
     return prem, alpha[..., 0]
+
+
+def subscribe_card(size: int = 58) -> tuple:
+    """(premultiplied RGB, alpha) of the closing card: the subscribe sentence
+    in white with a soft glow (Tamil and English words each in a font that has
+    their letters), and a red SUBSCRIBE button under it."""
+    import mixed_text as MT
+    f = MT.fonts(size)
+    rows = MT.wrap(SUBSCRIBE_TEXT, f, TEXT_WIDTH)
+    line_h, pad = int(size * 1.45), 60
+    w, h = TEXT_WIDTH + 2 * pad, line_h * len(rows) + 2 * pad
+    white = Image.new("L", (w, h))
+    dw = ImageDraw.Draw(white)
+    for r, row in enumerate(rows):
+        MT.draw_row(dw, row, f, pad + (TEXT_WIDTH - MT.row_width(row, f)) / 2, pad + r * line_h, fill=255)
+    glow = np.asarray(white.filter(ImageFilter.GaussianBlur(16)), np.float32) / 255 * 1.6
+    mw = np.asarray(white, np.float32)[..., None] / 255
+    g = np.clip(glow, 0, 0.85)[..., None]
+    acc = np.array(ACCENTS[0], np.float32)
+    alpha_t = np.clip(np.maximum(mw, g), 0, 1)
+    prem_t = acc * g * (1 - mw).clip(0, 1) + WHITE * mw
+
+    pill_w, pill_h, gap = 520, 130, 20
+    H2, W2 = h + gap + pill_h, max(w, pill_w + 20)
+    out_p = np.zeros((H2, W2, 3), np.float32)
+    out_a = np.zeros((H2, W2), np.float32)
+    x0 = (W2 - w) // 2
+    out_p[:h, x0:x0 + w] = prem_t
+    out_a[:h, x0:x0 + w] = alpha_t[..., 0]
+    pill = Image.new("L", (pill_w, pill_h))
+    ImageDraw.Draw(pill).rounded_rectangle([0, 0, pill_w - 1, pill_h - 1], radius=pill_h // 2, fill=255)
+    pm = np.asarray(pill, np.float32) / 255
+    top, px = h + gap, (W2 - pill_w) // 2
+    out_p[top:top + pill_h, px:px + pill_w] = np.array((225, 35, 45), np.float32) * pm[..., None]
+    out_a[top:top + pill_h, px:px + pill_w] = np.maximum(out_a[top:top + pill_h, px:px + pill_w], pm)
+    lab = Image.new("L", (pill_w, pill_h))
+    d = ImageDraw.Draw(lab)
+    lat = MT.fonts(54)[1]
+    d.text(((pill_w - d.textlength("SUBSCRIBE", font=lat)) / 2, 30), "SUBSCRIBE", font=lat, fill=255)
+    lm = np.asarray(lab, np.float32)[..., None] / 255
+    seg = out_p[top:top + pill_h, px:px + pill_w]
+    out_p[top:top + pill_h, px:px + pill_w] = seg * (1 - lm) + WHITE * lm
+    return out_p, out_a
 
 
 def brand_sprite(font) -> tuple:
@@ -196,7 +244,9 @@ def frames(picture, depth, lines, spans, D, seed, topic="neutral"):
     sprites = [text_sprite(l, ACCENTS[i % len(ACCENTS)], big) for i, l in enumerate(lines)]
     brand = brand_sprite(small)
     rays, vign, sparkles = rays_mask(), vignette(), Sparkles(seed)
-    nexts = [s for s, _ in spans[1:]] + [D - 0.2]
+    nexts = [s for s, _ in spans[1:]] + [spans[-1][1] + LAST_LINE_HOLD]
+    card = subscribe_card()
+    card_start = spans[-1][1] + LAST_LINE_HOLD + CARD_GAP
     for i in range(n):
         t = i / FPS
         f = cv2.multiply(bg(i), vign, scale=1 / 255)
@@ -218,6 +268,9 @@ def frames(picture, depth, lines, spans, D, seed, topic="neutral"):
             x = (W - alpha.shape[1]) // 2
             y = TEXT_CENTER_Y - alpha.shape[0] // 2 + int(24 * (1 - ease))
             blend(f, prem, alpha, x, y, vis)
+        ck = float(np.clip((t - card_start) / CARD_FADE, 0, 1))
+        if ck > 0:
+            blend(f, card[0], card[1], (W - card[1].shape[1]) // 2, CARD_Y, ck)
         blend(f, brand[0], brand[1], (W - brand[1].shape[1]) // 2, 170)
         progress_bar(f, spans, t, cur, acc)
         yield f
