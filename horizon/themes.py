@@ -26,6 +26,10 @@ DAILY_COUNT = LONGS_PER_DAY + SHORTS_PER_DAY
 # (LONGS_PER_DAY / SHORTS_PER_DAY above only describe the old daily
 # rotation, used to continue its Vol. numbers.)
 FEATURE_DAY_OFFSET = 0
+# From WEEKLY_START (channel_kit): this channel's one feature a week goes out
+# on Thursday (day 3); every channel has its own day, so exactly one long
+# video goes out per day across all 7. Its 3 Shorts follow 2, 4 and 6 days later.
+WEEK_FEATURE_DAY = 3
 
 # Ordered rotation. `synth` names a function in scripts/generate_theme_audio.py.
 THEMES = [
@@ -332,6 +336,32 @@ ACESTEP_FORMATS = ("short",)
 ACESTEP_STYLE = "nostalgic lo-fi synthwave, warm VHS tape ambience, slow"
 # Nature bed overrides where the visual topic is the wrong cue for the sound.
 ACESTEP_AMBIENCE = {"vhs_afterglow": "ambience_air", "neon_corridor": "ambience_rain"}
+
+
+# ---- Scene images: a FLUX schnell scene per video (scripts/scene_image.py),
+# animated by our own code. Not switched on for uploads yet (no SCENE_FORMATS):
+# a manual test run with "scenes" = true uses them without uploading.
+SCENE_PROMPTS = {
+    "night_drive": "an empty highway at night seen through a car windshield with distant city lights",
+    "empty_parking_structure": "an empty concrete parking structure at night with flickering lights",
+    "forgotten_mall": "an empty 1990s shopping mall at night with dim neon and palm trees",
+    "static_transmission": "an old CRT television glowing with static in a dark room",
+    "rain_interstate": "a rain-soaked interstate at night with blurred red and white lights",
+    "suburban_hush": "a quiet suburban street at night with streetlights and parked cars",
+    "vhs_afterglow": "a retro bedroom at dusk with VHS tapes and a glowing old television",
+    "neon_corridor": "a narrow city alley with glowing neon signs reflecting on wet pavement",
+    "last_broadcast": "a radio tower on a hill at night against a deep blue sky",
+    "overpass_3am": "a concrete highway overpass at 3am with orange sodium lights",
+}
+SCENE_STYLE = ("nostalgic 1980s film photograph, soft grain, neon and sodium-light glow, "
+               "cinematic, calm")
+SCENE_FRAMINGS = ("wide view", "medium view", "low-angle view", "view through a car window")
+SCENE_TIMES = ("late at night", "at 3am", "at dusk", "after rain at night")
+SCENE_SEASONS = ()
+SCENE_WEATHER = {"rain_interstate": "rain", "neon_corridor": "rain"}
+# Long videos with AI scenes: the lights our own colour grade can give the
+# story's shots (see make_animated_video.GRADES).
+STORY_GRADES = ("dusk", "warm", "cool", "night", "moonlight")     # late-night city light
 
 
 DESCRIPTION_FOOTER = (

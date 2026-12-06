@@ -33,6 +33,10 @@ DAILY_COUNT = LONGS_PER_DAY + SHORTS_PER_DAY
 # (LONGS_PER_DAY / SHORTS_PER_DAY above only describe the old daily
 # rotation, used to continue its Vol. numbers.)
 FEATURE_DAY_OFFSET = 3
+# From WEEKLY_START (channel_kit): this channel's one feature a week goes out
+# on Friday (day 4); every channel has its own day, so exactly one long
+# video goes out per day across all 7. Its 3 Shorts follow 2, 4 and 6 days later.
+WEEK_FEATURE_DAY = 4
 
 # Ordered rotation. `synth` names a function in scripts/generate_theme_audio.py.
 THEMES = [
@@ -334,6 +338,33 @@ def topic_for(theme_key: str) -> str:
 # every AI upload says so in its description and is flagged as synthetic.
 ACESTEP_FORMATS = ("short",)
 ACESTEP_STYLE = "cozy candlelit study ambience, soft felt piano and warm cello"
+
+
+# ---- Scene images: a FLUX schnell scene per video (scripts/scene_image.py),
+# animated by our own code. Not switched on for uploads yet (no SCENE_FORMATS):
+# a manual test run with "scenes" = true uses them without uploading.
+SCENE_PROMPTS = {
+    "candlelit_study": "a cozy candlelit study with leather books, a writing desk and a fireplace",
+    "leaded_glass_rain": "rain on an old leaded-glass window of a cozy library at dusk",
+    "quiet_scriptorium": "a quiet medieval scriptorium with tall windows and manuscripts on desks",
+    "tavern_hearth": "a warm fantasy tavern interior with a big crackling hearth and wooden tables",
+    "lantern_ink": "a lantern on a desk with ink, quill and old maps at night",
+    "old_library_hush": "a grand old library with tall shelves and warm lamp light",
+    "winter_study": "a cozy study with a fireplace and snow falling outside the window",
+    "moonlit_manuscript": "an open manuscript on a desk lit by moonlight through a window",
+    "hearthside_tales": "an armchair beside a glowing hearth with an open storybook",
+    "ink_parchment": "close view of an ink pot, quill and parchment by candlelight",
+}
+SCENE_STYLE = ("photorealistic cozy interior, warm candle and lamp light, cinematic, "
+               "highly detailed, calm")
+SCENE_FRAMINGS = ("wide view of the room", "medium view", "view from a cozy armchair",
+                  "close view with shallow depth of field")
+SCENE_TIMES = ("in the evening", "late at night", "at dusk", "on a grey rainy afternoon")
+SCENE_SEASONS = ("in autumn", "in late autumn", "in winter")
+SCENE_WEATHER = {"leaded_glass_rain": "rain"}
+# Long videos with AI scenes: the lights our own colour grade can give the
+# story's shots (see make_animated_video.GRADES).
+STORY_GRADES = ("dusk", "lamplight", "night", "warm", "natural")   # indoors: no misty dawn
 
 
 DESCRIPTION_FOOTER = (

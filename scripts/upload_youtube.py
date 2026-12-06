@@ -136,7 +136,9 @@ def upload_video(youtube, video_path, title, description, tags, category_id="10"
             "tags": tags,
             "categoryId": category_id,  # 10 = Music
         },
-        "status": {"privacyStatus": privacy},
+        # Ambient/sleep music for adults -- never "made for kids" (COPPA):
+        # set explicitly so it never falls back to a channel default.
+        "status": {"privacyStatus": privacy, "selfDeclaredMadeForKids": False},
     }
     if synthetic:
         # YouTube's "altered or synthetic content" disclosure (AI-made music).

@@ -32,6 +32,10 @@ DAILY_COUNT = LONGS_PER_DAY + SHORTS_PER_DAY
 # (LONGS_PER_DAY / SHORTS_PER_DAY above only describe the old daily
 # rotation, used to continue its Vol. numbers.)
 FEATURE_DAY_OFFSET = 2
+# From WEEKLY_START (channel_kit): this channel's one feature a week goes out
+# on Tuesday (day 1); every channel has its own day, so exactly one long
+# video goes out per day across all 7. Its 3 Shorts follow 2, 4 and 6 days later.
+WEEK_FEATURE_DAY = 1
 
 # Ordered rotation. `synth` names a function in scripts/generate_theme_audio.py.
 THEMES = [
@@ -107,8 +111,8 @@ THEMES = [
         "tags": [
             "space ambient", "sleep music", "deep sleep music", "cold ambient",
             "sci fi ambient", "relaxing sleep music", "meditation music",
-            "ambient visualizer", "calm music", "insomnia relief music",
-            "sleep sounds", "healing music",
+            "ambient visualizer", "calm music", "space sleep music",
+            "sleep sounds", "cryo sleep ambience",
         ],
     },
     {
@@ -359,6 +363,33 @@ ACESTEP_FORMATS = ("short",)
 ACESTEP_STYLE = "space ambient, sci-fi soundscape, slow synth pads"
 # Space themes: a dark, near-silent room-air bed (no wind, rain or fire in space).
 ACESTEP_BED_DEFAULT = "ambience_air"
+
+
+# ---- Scene images: a FLUX schnell scene per video (scripts/scene_image.py),
+# animated by our own code. Not switched on for uploads yet (no SCENE_FORMATS):
+# a manual test run with "scenes" = true uses them without uploading.
+SCENE_PROMPTS = {
+    "sleeper_drift": "the dim quiet interior of a sleeper spaceship drifting through deep space",
+    "nebula_watch": "a large spaceship observation window looking out at a colourful nebula",
+    "station_hum": "the softly lit corridor of a quiet space station at night",
+    "cryo_bay": "a cold blue cryo-sleep bay with frosted pods in a spaceship",
+    "observatory_deck": "a space observatory deck with a huge window onto a ringed planet",
+    "ion_trail": "a glowing blue ion engine trail across a starfield",
+    "long_dark": "a lone spaceship lit faintly against the vast dark of space",
+    "starlight_convergence": "streams of starlight converging toward a bright distant galaxy",
+    "zero_g_drift": "floating weightless through a calm spaceship cabin with Earth in the window",
+    "signal_lost": "a dark spaceship control room with dim screens and a distant planet",
+}
+SCENE_STYLE = ("cinematic science-fiction concept art, photorealistic, highly detailed, "
+               "calm, soft light")
+SCENE_FRAMINGS = ("wide establishing view", "medium view", "cinematic wide shot",
+                  "close view with shallow depth of field")
+SCENE_TIMES = ()      # space has no time of day
+SCENE_SEASONS = ()    # ...and no seasons
+SCENE_WEATHER = {}
+# Long videos with AI scenes: the lights our own colour grade can give the
+# story's shots (see make_animated_video.GRADES).
+STORY_GRADES = ("natural", "warm", "deep", "cool")              # space: colour moods, no times of day
 
 
 DESCRIPTION_FOOTER = (

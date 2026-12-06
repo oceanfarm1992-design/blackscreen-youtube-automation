@@ -55,6 +55,10 @@ DAILY_COUNT = LONGS_PER_DAY + SHORTS_PER_DAY
 # (LONGS_PER_DAY / SHORTS_PER_DAY above only describe the old daily
 # rotation, used to continue its Vol. numbers.)
 FEATURE_DAY_OFFSET = 0
+# From WEEKLY_START (channel_kit): this channel's one feature a week goes out
+# on Monday (day 0); every channel has its own day, so exactly one long
+# video goes out per day across all 7. Its 3 Shorts follow 2, 4 and 6 days later.
+WEEK_FEATURE_DAY = 0
 
 # Ordered rotation. `synth` names a function in generate_theme_audio.py.
 THEMES = [
@@ -74,7 +78,7 @@ THEMES = [
             "rain sounds for sleeping", "sleep music", "rain sounds", "deep sleep music",
             "relaxing rain", "rain and thunder sounds", "rain sounds dark screen",
             "dark screen", "calm music", "study music", "meditation music",
-            "insomnia relief music", "white noise", "rain ambience", "sleep sounds",
+            "night rain sounds", "white noise", "rain ambience", "sleep sounds",
         ],
     },
     {
@@ -92,7 +96,7 @@ THEMES = [
             "waterfall sounds", "water sounds for sleeping", "sleep music",
             "relaxing water sounds", "nature sounds", "deep sleep music",
             "waterfall white noise", "dark screen", "focus music", "meditation music",
-            "study music", "calming water sounds", "stress relief music", "sleep sounds",
+            "study music", "calming water sounds", "relaxing water music", "sleep sounds",
         ],
     },
     {
@@ -128,8 +132,8 @@ THEMES = [
         "tags": [
             "sleep music", "deep sleep music", "relaxing sleep music",
             "calm music for sleeping", "meditation music", "ambient sleep music",
-            "dark screen sleep", "sleep aid", "insomnia relief music", "soothing music",
-            "healing music", "stress relief music", "spa music", "sleep sounds",
+            "dark screen sleep", "night music", "slow ambient music", "soothing music",
+            "calm ambient music", "evening music", "spa music", "sleep sounds",
         ],
     },
     {
@@ -148,7 +152,7 @@ THEMES = [
             "indian sleep music", "tanpura meditation", "indian flute music",
             "raga for sleep", "meditation music", "deep sleep music",
             "relaxing indian music", "indian classical music", "yoga music", "spa music",
-            "healing music", "calming flute music", "dark screen", "sleep sounds",
+            "indian ambient music", "calming flute music", "dark screen", "sleep sounds",
         ],
     },
     {
@@ -205,7 +209,7 @@ THEMES = [
         "tags": [
             "40 hz", "gamma binaural beats", "binaural beats focus", "focus music",
             "concentration music", "study music", "deep focus", "binaural beats study",
-            "brain waves", "productivity music", "gamma waves", "dark screen",
+            "40 hz", "productivity music", "gamma waves", "dark screen",
         ],
     },
     {
@@ -223,7 +227,7 @@ THEMES = [
         ),
         "tags": [
             "528 hz", "528 hz music", "solfeggio frequencies", "528 hz sleep",
-            "sleep music", "deep sleep music", "solfeggio 528", "healing frequency",
+            "sleep music", "deep sleep music", "solfeggio 528", "solfeggio frequency",
             "meditation music", "delta waves", "binaural beats sleep", "dark screen",
         ],
     },
@@ -242,8 +246,8 @@ THEMES = [
         ),
         "tags": [
             "delta waves", "binaural beats sleep", "deep sleep music", "delta waves sleep",
-            "sleep music", "binaural beats", "brain waves", "meditation music",
-            "insomnia relief music", "relaxing music", "dark screen", "healing music",
+            "sleep music", "binaural beats", "delta binaural", "meditation music",
+            "slow sleep music", "relaxing music", "dark screen", "calm ambient music",
         ],
     },
     {
@@ -260,7 +264,7 @@ THEMES = [
         ),
         "tags": [
             "432 hz", "432 hz music", "432 hz sleep", "relaxing music", "sleep music",
-            "meditation music", "calm music", "healing frequency", "432 hz meditation",
+            "meditation music", "calm music", "solfeggio frequency", "432 hz meditation",
             "deep sleep music", "dark screen", "spa music",
         ],
     },
@@ -289,21 +293,21 @@ THEMES = [
     # sit gently under the warm 'sleeping' bed instead of piercing. ---
     {
         "key": "solfeggio_heal",
-        "name": "432 528 741 Hz Healing Sleep",
+        "name": "432 528 741 Hz Deep Sleep",
         "synth": "sleeping",
         "tone": "432,528,741", "tone_soft": True, "reverb": 0.4, "tone_tilt": 2,
         "tone_gain": 0.11,
         "emoji": "\U0001F319",  # 🌙
-        "short_title": "432+528+741 Hz \U0001F319 Deep Healing Sleep Music #shorts",
-        "long_title": "432 Hz + 528 Hz + 741 Hz \U0001F319 {hours} Hours Deep Healing Sleep Music, Calm & Anxiety Relief | Dark Screen",
+        "short_title": "432+528+741 Hz \U0001F319 Deep Sleep Music #shorts",
+        "long_title": "432 Hz + 528 Hz + 741 Hz \U0001F319 {hours} Hours Deep Sleep Music, Calm & Relaxation | Dark Screen",
         "description": (
             "A gentle blend of 432 Hz, 528 Hz and 741 Hz Solfeggio tones woven into "
-            "warm sleep music for deep rest, calm, and anxiety relief. Soft and "
+            "warm sleep music for deep rest, calm, and relaxation. Soft and "
             "soothing for a peaceful night's sleep. Dim, slow-moving visuals."
         ),
         "tags": [
             "432 hz", "528 hz", "741 hz", "solfeggio frequencies", "solfeggio sleep",
-            "deep sleep music", "healing frequency", "anxiety relief music",
+            "deep sleep music", "solfeggio frequencies", "relaxation music",
             "meditation music", "calm music", "sleep music", "dark screen",
         ],
     },
@@ -314,8 +318,8 @@ THEMES = [
         "tone": "528,741,963", "tone_soft": True, "reverb": 0.4, "tone_tilt": 3,
         "tone_gain": 0.11,
         "emoji": "\U00002728",  # ✨
-        "short_title": "528+741+963 Hz \U00002728 Body & Spirit Healing #shorts",
-        "long_title": "528 Hz + 741 Hz + 963 Hz \U00002728 {hours} Hours Body & Spirit Healing Music, Deep Sleep & Positive Energy | Dark Screen",
+        "short_title": "528+741+963 Hz \U00002728 Body & Spirit Meditation #shorts",
+        "long_title": "528 Hz + 741 Hz + 963 Hz \U00002728 {hours} Hours Body & Spirit Meditation Music, Deep Sleep & Positive Energy | Dark Screen",
         "description": (
             "528 Hz, 741 Hz and 963 Hz Solfeggio tones layered into calm sleep music "
             "for deep rest and positive energy. High tones kept soft and subtle. "
@@ -323,7 +327,7 @@ THEMES = [
         ),
         "tags": [
             "528 hz", "741 hz", "963 hz", "solfeggio frequencies", "positive energy",
-            "deep sleep music", "healing frequency", "meditation music",
+            "deep sleep music", "solfeggio frequency", "meditation music",
             "spiritual music", "sleep music", "calm music", "dark screen",
         ],
     },
@@ -343,8 +347,8 @@ THEMES = [
         ),
         "tags": [
             "delta waves", "solfeggio frequencies", "deep sleep music", "fall asleep fast",
-            "sleep meditation", "sleep music", "healing frequency", "meditation music",
-            "insomnia relief music", "relaxing music", "dark screen", "brain waves",
+            "sleep meditation", "sleep music", "solfeggio frequency", "meditation music",
+            "slow sleep music", "relaxing music", "dark screen", "delta binaural",
         ],
     },
     {
@@ -363,7 +367,7 @@ THEMES = [
         "tags": [
             "om", "136 hz", "om frequency", "tibetan meditation", "meditation music",
             "inner peace", "deep meditation", "chanting", "calm music", "sleep music",
-            "healing frequency", "dark screen",
+            "solfeggio frequency", "dark screen",
         ],
     },
     {
@@ -382,7 +386,7 @@ THEMES = [
         "tags": [
             "963 hz", "crown chakra", "solfeggio frequencies", "spiritual music",
             "meditation music", "deep meditation", "963 hz meditation", "calm music",
-            "sleep music", "healing frequency", "dark screen", "chakra healing",
+            "sleep music", "solfeggio frequency", "dark screen", "chakra meditation",
         ],
     },
     {
@@ -401,7 +405,7 @@ THEMES = [
         "tags": [
             "852 hz", "third eye", "intuition", "solfeggio frequencies", "meditation music",
             "852 hz meditation", "spiritual music", "calm music", "sleep music",
-            "healing frequency", "dark screen", "chakra healing",
+            "solfeggio frequency", "dark screen", "chakra meditation",
         ],
     },
     {
@@ -425,21 +429,21 @@ THEMES = [
     },
     {
         "key": "741hz_clarity",
-        "name": "741 Hz Cleanse & Clarity",
+        "name": "741 Hz Clear Mind",
         "synth": "sleeping",
         "tone": "741", "tone_soft": True, "reverb": 0.4, "tone_tilt": 2,
         "tone_gain": 0.11,
         "emoji": "\U0001F343",  # 🍃
-        "short_title": "741 Hz \U0001F343 Cleanse & Clarity Meditation #shorts",
-        "long_title": "741 Hz \U0001F343 {hours} Hours Cleanse & Clarity, Let Go of Stress | Calm Focus Music | Dark Screen",
+        "short_title": "741 Hz \U0001F343 Clear Mind Meditation #shorts",
+        "long_title": "741 Hz \U0001F343 {hours} Hours Clear Mind, Calm Focus Music | Dark Screen",
         "description": (
-            "The 741 Hz Solfeggio tone kept soft over calm music to cleanse the mind, "
+            "The 741 Hz Solfeggio tone kept soft over calm music to settle the mind, "
             "release stress, and support clarity and focus. Dim, slow-moving visuals."
         ),
         "tags": [
-            "741 hz", "cleanse", "clarity", "solfeggio frequencies", "stress relief",
+            "741 hz", "clear mind", "clarity", "solfeggio frequencies", "calm focus",
             "741 hz meditation", "focus music", "meditation music", "calm music",
-            "sleep music", "healing frequency", "dark screen",
+            "sleep music", "solfeggio frequency", "dark screen",
         ],
     },
     {
@@ -515,15 +519,15 @@ THEMES = [
         "name": "White Noise",
         "synth": "white_noise",
         "emoji": "\U000026AA",  # ⚪
-        "short_title": "White Noise for Sleep \U000026AA Baby Sleep & Focus #shorts",
-        "long_title": "White Noise \U000026AA {hours} Hours for Sleep, Baby Sleep & Focus | Dark Screen",
+        "short_title": "White Noise for Sleep \U000026AA Study & Focus #shorts",
+        "long_title": "White Noise \U000026AA {hours} Hours for Sleep, Study & Focus | Dark Screen",
         "description": (
-            "Soothing white noise to help you and your baby sleep, and to stay focused "
+            "Soothing white noise to help you sleep, and to stay focused "
             "while studying or working. Blocks out distractions all night. Dim, slow-moving visuals."
         ),
         "tags": [
-            "white noise", "white noise for sleeping", "white noise baby",
-            "white noise sleep", "baby sleep sounds", "focus music", "study music",
+            "white noise", "white noise for sleeping", "white noise 10 hours",
+            "white noise sleep", "white noise for focus", "focus music", "study music",
             "sleep sounds", "dark screen", "relaxing noise", "soothing white noise",
         ],
     },
@@ -606,7 +610,7 @@ BRAND_TAGLINE = "Calm. Sleep. Restore."
 GLOBAL_TAGS = [
     "sleep music", "dark screen", "relaxing music", "meditation music",
     "deep sleep music", "calm music", "study music", "sleep sounds",
-    "healing music", "insomnia relief music", "stress relief music",
+    "calm ambient music", "night music", "relaxation music",
     "sleep meditation", "relaxing sleep music", "ambient music",
     "background music", "spa music", "music for sleeping",
     "dark screen sleep music", "sleeping music", "relaxation music",
@@ -615,7 +619,7 @@ GLOBAL_TAGS = [
 
 # Natural-language phrase for the description (NOT a keyword dump — over-stuffing
 # risks a spam flag). Kept short and readable.
-PERFECT_FOR = "sleep, studying, meditation, relaxation, yoga, spa, and stress relief"
+PERFECT_FOR = "sleep, studying, meditation, relaxation, yoga, and spa evenings"
 
 # Auto-playlists: every long-form is added to its sub-niche playlist on upload
 # (playlistItems.insert, 50 units, through the app's single project). Shorts are skipped — they surface via the Shorts
@@ -635,8 +639,8 @@ PLAYLISTS = {
         "themes": ["sleeping", "delta_sleep", "528hz_sleep", "432hz_relax"],
     },
     "solfeggio": {
-        "title": "Solfeggio & Healing Frequencies \U00002728",
-        "description": "Solfeggio tones and healing frequency blends — 432 Hz, "
+        "title": "Solfeggio Frequencies for Sleep \U00002728",
+        "description": "Solfeggio tones and frequency blends — 432 Hz, "
                        "528 Hz, 741 Hz, 852 Hz, 963 Hz and OM — woven into calm "
                        "sleep music. Dim, slow-moving visuals.",
         "themes": ["solfeggio_heal", "solfeggio_spirit", "solfeggio_deepsleep",
@@ -733,6 +737,46 @@ ACESTEP_STYLE = "slow soothing instrumental sleep music, soft pads and gentle pi
 # Nature bed overrides where the visual topic is the wrong cue for the sound.
 ACESTEP_AMBIENCE = {"indian": "ambience_air", "night": "ambience_night",
                     "waterfall": "stream", "forest": "ambience_meadow"}
+
+
+# ---- Scene images: a FLUX schnell scene per video (scripts/scene_image.py),
+# animated by our own code. Not switched on for uploads yet (no SCENE_FORMATS):
+# a manual test run with "scenes" = true uses them without uploading.
+SCENE_PROMPTS = {
+    "rain": "a dark cozy bedroom window at night with rain streaming down the glass, soft city lights blurred beyond",
+    "waterfall": "a tall waterfall pouring into a calm pool in a misty mountain forest",
+    "forest": "a lush green forest with sunbeams through tall trees and soft moss",
+    "sleeping": "a calm moonlit sky over a still lake and distant hills",
+    "indian": "an ancient Indian temple courtyard with oil lamps glowing beside a quiet lotus pond",
+    "romantic": "a candlelit table for two by a window overlooking a softly lit city",
+    "romantic_night": "a rooftop terrace with string lights under a starry night sky",
+    "gamma_focus": "a minimalist desk by a large window with soft daylight and a single plant",
+    "528hz_sleep": "a serene night sky full of stars above a calm sea",
+    "delta_sleep": "a dark peaceful bedroom with moonlight falling across soft white sheets",
+    "432hz_relax": "a calm turquoise lagoon at dusk with gentle ripples",
+    "rain_drops": "close view of raindrops on a window pane with soft blurred green garden behind",
+    "solfeggio_heal": "a peaceful meditation room with candles and soft drapes in warm light",
+    "solfeggio_spirit": "a glowing aurora over snowy mountains and a frozen lake",
+    "solfeggio_deepsleep": "a deep blue night sky with a crescent moon over still water",
+    "om_136": "a Himalayan monastery on a cliff above a sea of clouds",
+    "963hz_awakening": "sunrise light breaking over mountain peaks above the clouds",
+    "852hz_intuition": "a violet twilight sky over a quiet mountain lake",
+    "rooftop_rain": "rain falling on old terracotta rooftops at night with warm windows glowing",
+    "741hz_clarity": "a crystal clear alpine lake reflecting snowy peaks",
+    "ocean": "gentle ocean waves rolling onto a quiet sandy beach",
+    "fireplace": "a crackling stone fireplace in a cozy dark living room with a soft armchair",
+    "thunderstorm": "a dark sky over open fields with distant lightning and heavy rain",
+    "brown_noise": "a soft warm-toned abstract landscape of rolling sand dunes at dusk",
+    "white_noise": "soft snowfall over a quiet pine forest",
+    "pink_noise": "a soft pink sunset sky over gentle calm water",
+    "wind": "wind blowing through tall grass on an open hillside under moving clouds",
+    "night": "a quiet summer night meadow with fireflies and a starry sky",
+    "stream": "a clear gentle stream flowing over smooth stones through a green forest",
+}
+SCENE_STYLE = ("photorealistic, cinematic, calm and peaceful, soft low light, highly detailed")
+SCENE_FRAMINGS = ("wide establishing view", "medium view", "low-angle view",
+                  "close view with shallow depth of field")
+SCENE_WEATHER = {"rain": "rain", "rooftop_rain": "rain", "thunderstorm": "rain", "rain_drops": "rain"}
 
 
 DESCRIPTION_FOOTER = (
