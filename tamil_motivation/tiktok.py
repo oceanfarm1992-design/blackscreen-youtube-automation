@@ -4,8 +4,8 @@ Zernio holds the TikTok login ("connected account") and publishes for us:
   1. POST /media/presign  -> {uploadUrl, publicUrl}; PUT the video to uploadUrl
   2. POST /posts          -> content + mediaItems [publicUrl] + platforms
                              [{platform: tiktok, accountId}] + tiktokSettings
-Key: TIK_ZERNIO_API (a Modal secret). Account: the one connected TikTok
-account, or TIK_ZERNIO_ACCOUNT when there are several.
+Key: TIK_ZERNIO_API (a Modal secret). Account: only the CONFIRMED one
+(TIK_ZERNIO_ACCOUNT or CONFIRMED_ACCOUNT) -- nothing posts before that.
 
 Built from Zernio's public documentation; every outcome is reported as a
 string and NOTHING here raises -- TikTok failing must never cost the day's
@@ -21,6 +21,11 @@ import urllib.request
 BASE = "https://zernio.com/api/v1"
 KEY_NAMES = ("TIK_ZERNIO_API", "ZERNIO_API_KEY", "ZERNIO_API", "TIK_ZERNIO_KEY")
 ACCOUNT_ENV = "TIK_ZERNIO_ACCOUNT"
+# Nothing is posted to TikTok until the account is CONFIRMED: set this to the
+# account's id or name once the owner has said it is the Tamil page (or set
+# TIK_ZERNIO_ACCOUNT in the Modal secret). A first-time key shows what is
+# connected (tiktok_check) -- it must never start posting to the wrong page.
+CONFIRMED_ACCOUNT = ""
 TIMEOUT = 120
 CAPTION_MAX = 2000          # TikTok's limit is 2,200
 FAILED = ("failed", "error", "rejected", "cancelled")
@@ -87,21 +92,19 @@ def list_accounts(key, call=_call):
 
 
 def pick_account(accounts, env=None):
-    """(account_id, None) or (None, why not). One TikTok account -> it;
-    several -> the one named in TIK_ZERNIO_ACCOUNT (id or name)."""
+    """(account_id, None) or (None, why not). Only the CONFIRMED account
+    (TIK_ZERNIO_ACCOUNT, else CONFIRMED_ACCOUNT; id or name) is ever used."""
     env = os.environ if env is None else env
     tiktok = [a for a in accounts if a["platform"] == "tiktok" and a["id"]]
-    want = (env.get(ACCOUNT_ENV) or "").strip().lower()
-    if want:
-        hit = next((a for a in tiktok if want in (str(a["id"]).lower(), a["name"].lower())), None)
-        return (hit["id"], None) if hit else (None, f"{ACCOUNT_ENV}={want!r} matches none of "
-                                                      f"{[a['name'] or a['id'] for a in tiktok]}")
-    if len(tiktok) == 1:
-        return tiktok[0]["id"], None
+    names = [a["name"] or a["id"] for a in tiktok]
     if not tiktok:
         return None, "no TikTok account connected in Zernio"
-    return None, (f"{len(tiktok)} TikTok accounts connected; set {ACCOUNT_ENV} to one of "
-                  f"{[a['name'] or a['id'] for a in tiktok]}")
+    want = (env.get(ACCOUNT_ENV) or CONFIRMED_ACCOUNT or "").strip().lower()
+    if not want:
+        return None, (f"waiting for you to confirm the TikTok page: connected {names}; "
+                      f"set {ACCOUNT_ENV} to the right one")
+    hit = next((a for a in tiktok if want in (str(a["id"]).lower(), a["name"].lower())), None)
+    return (hit["id"], None) if hit else (None, f"confirmed account {want!r} is not among {names}")
 
 
 def upload_video(path, key, call=_call):

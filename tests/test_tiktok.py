@@ -43,7 +43,8 @@ def _video(tmp_path):
 
 def test_the_whole_flow(tmp_path):
     fake = FakeZernio()
-    out = T.post_video(_video(tmp_path), META, "short", env={"TIK_ZERNIO_API": "sk_test"}, call=fake, log=lambda *_: None)
+    out = T.post_video(_video(tmp_path), META, "short",
+                       env={"TIK_ZERNIO_API": "sk_test", "TIK_ZERNIO_ACCOUNT": "tamil_goal"}, call=fake, log=lambda *_: None)
     assert out == "posted"
     kinds = [(c[0], c[1]) for c in fake.calls]
     assert kinds == [("GET", "/accounts"), ("POST", "/media/presign"),
@@ -61,9 +62,15 @@ def test_no_key_or_no_account_never_raises(tmp_path):
     assert T.post_video(_video(tmp_path), META, env={}, call=FakeZernio()).startswith("skipped: no TIK_ZERNIO_API")
     none = FakeZernio(accounts=[{"_id": "a", "platform": "instagram", "username": "x"}])
     assert "no TikTok account" in T.post_video(_video(tmp_path), META, env={"TIK_ZERNIO_API": "k"}, call=none)
+    one = FakeZernio()                                   # one TikTok account, NOT confirmed -> nothing posted
+    unconfirmed = T.post_video(_video(tmp_path), META, env={"TIK_ZERNIO_API": "k"}, call=one)
+    assert "waiting for you to confirm" in unconfirmed and "tamil_goal" in unconfirmed
+    assert not [c for c in one.calls if c[1] in ("/media/presign", "/posts")]
+    wrong = FakeZernio()
+    assert "not among" in T.post_video(_video(tmp_path), META, env={"TIK_ZERNIO_API": "k", "TIK_ZERNIO_ACCOUNT": "other"}, call=wrong)
     two = FakeZernio(accounts=[{"_id": "a", "platform": "tiktok", "username": "one"},
                                {"_id": "b", "platform": "tiktok", "username": "two"}])
-    assert "set TIK_ZERNIO_ACCOUNT" in T.post_video(_video(tmp_path), META, env={"TIK_ZERNIO_API": "k"}, call=two)
+    assert "waiting for you to confirm" in T.post_video(_video(tmp_path), META, env={"TIK_ZERNIO_API": "k"}, call=two)
     picked = T.post_video(_video(tmp_path), META, env={"TIK_ZERNIO_API": "k", "TIK_ZERNIO_ACCOUNT": "two"}, call=two,
                           log=lambda *_: None)
     assert picked == "posted" and two.calls[-1][2]["platforms"][0]["accountId"] == "b"
@@ -74,7 +81,7 @@ def test_no_key_or_no_account_never_raises(tmp_path):
 
 
 def test_failures_are_reported_honestly(tmp_path):
-    env = {"TIK_ZERNIO_API": "k"}
+    env = {"TIK_ZERNIO_API": "k", "TIK_ZERNIO_ACCOUNT": "tamil_goal"}
     for post in ((207, {"platforms": [{"platform": "tiktok", "status": "failed", "error": "rejected by TikTok"}]}),
                  (201, {"post": {"platforms": [{"status": "failed", "error": "bad video"}]}}),
                  (401, {"error": "bad key"})):
@@ -84,7 +91,8 @@ def test_failures_are_reported_honestly(tmp_path):
 
 def test_ai_label_field_is_dropped_if_the_api_refuses_it(tmp_path):
     fake = FakeZernio(reject_ai_field=True)
-    assert T.post_video(_video(tmp_path), META, env={"TIK_ZERNIO_API": "k"}, call=fake, log=lambda *_: None) == "posted"
+    assert T.post_video(_video(tmp_path), META, env={"TIK_ZERNIO_API": "k", "TIK_ZERNIO_ACCOUNT": "tamil_goal"},
+                        call=fake, log=lambda *_: None) == "posted"
     posts = [c for c in fake.calls if c[1] == "/posts"]
     assert len(posts) == 2 and T.AI_FIELD in posts[0][2]["tiktokSettings"] and T.AI_FIELD not in posts[1][2]["tiktokSettings"]
     assert "AI-made" in posts[1][2]["content"]                      # the caption still says it
@@ -109,3 +117,7 @@ def test_tamil_app_posts_to_tiktok_after_facebook_and_only_after_youtube():
     assert src.index("P.upload_facebook(out, meta)") < src.index("TT.post_video(out, meta, \"short\"")
     assert "def tiktok_check" in src and "_tiktok_secrets()" in src
     assert src.count("if video_id") >= 4                                  # no cross-posting a skipped duplicate
+
+
+def test_nothing_is_confirmed_by_default():
+    assert T.CONFIRMED_ACCOUNT == ""        # the owner confirms the page before anything posts
