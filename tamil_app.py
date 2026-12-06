@@ -373,18 +373,24 @@ def daily(day_iso: str) -> dict:
 @app.function(image=render_image, secrets=PUBLISH_SECRETS + _tiktok_secrets(), cpu=0.25, timeout=300)
 def tiktok_check() -> dict:
     """Does the Zernio key work, and which TikTok account will be posted to?
-    (modal run tamil_app.py::tiktok_check) -- posts nothing."""
+    (modal run tamil_app.py::tiktok_check) -- posts nothing. The result is
+    printed (modal run shows a remote function's output, not its return value)."""
     import tiktok as T
     key = T.api_key()
     if not key:
-        return {"ok": False, "why": "no TIK_ZERNIO_API in this app's secrets (see MODAL notes)"}
-    try:
-        accounts = T.list_accounts(key)
-    except Exception as e:  # noqa: BLE001
-        return {"ok": False, "why": f"{type(e).__name__}: {e}"}
-    account, why = T.pick_account(accounts)
-    return {"ok": bool(account), "will_post_to": account, "why": why,
-            "connected": [{"platform": a["platform"], "name": a["name"], "id": a["id"]} for a in accounts]}
+        res = {"ok": False, "why": "no TIK_ZERNIO_API (or ZERNIO_API_KEY) in this app's secrets",
+               "env_names_seen": sorted(k for k in os.environ if any(w in k.upper() for w in ("ZERNIO", "TIK")))}
+    else:
+        try:
+            accounts = T.list_accounts(key)
+            account, why = T.pick_account(accounts)
+            res = {"ok": bool(account), "will_post_to": account, "why": why,
+                   "connected": [{"platform": a["platform"], "name": a["name"], "id": a["id"]}
+                                 for a in accounts]}
+        except Exception as e:  # noqa: BLE001
+            res = {"ok": False, "why": f"{type(e).__name__}: {e}"}
+    print("TIKTOK_CHECK " + json.dumps(res, ensure_ascii=False))
+    return res
 
 
 @app.local_entrypoint()
