@@ -718,6 +718,8 @@ def produce_one(ch, theme, fmt, out_dir, seed, run_date, volume=None, hours=None
         hours=hours, duration=duration, audio_loop_s=LONG_AUDIO_LOOP_SECONDS,
         segment_s=LONG_SEGMENT_SECONDS)
     production_notes.add_to_metadata(meta, notes_text)
+    production_notes.add_angle_to_title(meta, production_notes.title_angle(
+        production_notes.scene_prompt_for(bank_key, theme["name"], T.topic_for(key)), seed))
     import gpt_copy  # creative text for THIS video (OPEN_AI_API), checked in code
     if not gpt_copy.enrich_metadata(meta, theme, fmt, volume, seed, notes_text):
         import llm_copy  # fallback: optional OpenRouter paragraph (OPENROUTER_API_KEY)

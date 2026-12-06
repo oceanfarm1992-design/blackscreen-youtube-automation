@@ -139,5 +139,92 @@ def add_to_metadata(meta_path, text):
         return False
 
 
+# ---- title angle: the picture's own hour / weather / light, in title words ----
+
+TITLE_WORDS = {
+    # picture_bank.TIMES
+    "deep night": "Deep Night", "blue hour just after sunset": "Blue Hour", "late dusk": "Late Dusk",
+    "moonlit midnight": "Moonlit Midnight", "the hour before dawn": "Before Dawn",
+    "a dim, overcast evening": "Overcast Evening",
+    # picture_bank.WEATHER
+    "light rain": "Light Rain", "drifting mist": "Drifting Mist", "a clear, starry sky": "Starry Sky",
+    "softly falling snow": "Falling Snow", "gentle fog": "Gentle Fog",
+    "the calm after rain, with wet reflections": "After the Rain", "a still, windless air": "Still Air",
+    # picture_bank.LIGHTS
+    "warm candlelight": "Candlelight", "pale silver moonlight": "Silver Moonlight",
+    "a glowing lantern": "Lantern Glow", "faint aurora light": "Aurora Light",
+    "distant warm windows": "Warm Windows", "soft bioluminescent glow": "Soft Glow",
+    "embers of a dying fire": "Dying Embers",
+}
+ANGLE_PAIRS = (("time", "light"), ("time", "weather"), ("weather", "light"))
+
+
+def title_terms(prompt):
+    """{"time", "weather", "light"} -> short title words, for what the picture
+    prompt (picture_bank.prompt_for) actually contains."""
+    if not prompt or not prompt.startswith("a peaceful scene"):
+        return {}
+    try:
+        import picture_bank as PB
+    except Exception:  # noqa: BLE001
+        return {}
+    out = {}
+    for name, options in (("time", PB.TIMES), ("weather", PB.WEATHER), ("light", PB.LIGHTS)):
+        hit = next((o for o in options if o in prompt), None)
+        if hit and hit in TITLE_WORDS:
+            out[name] = TITLE_WORDS[hit]
+    return out
+
+
+def title_angle(prompt, seed):
+    """E.g. 'Before Dawn & Candlelight': two of the picture's three moods,
+    which two rotating with the seed. None if the picture's mood is unknown."""
+    terms = title_terms(prompt)
+    for k in range(len(ANGLE_PAIRS)):
+        a, b = ANGLE_PAIRS[(abs(int(seed)) + k) % len(ANGLE_PAIRS)]
+        if a in terms and b in terms:
+            return f"{terms[a]} & {terms[b]}"
+    return next(iter(terms.values()), None)
+
+
+def with_angle(title, angle, limit=100):
+    """The title with ' · angle' just before its '#shorts' / last ' | ' tail
+    (keywords stay first). A long title with no room swaps its generic tail
+    ('| Visualizer') for the angle; a shorter angle is tried; unchanged if
+    nothing fits."""
+    if not angle:
+        return title
+    for text in (angle, angle.split(" & ")[0]):
+        if title.endswith(" #shorts"):
+            tries = [f"{title[:-len(' #shorts')]} · {text} #shorts"]
+        elif " | " in title:
+            head, _, tail = title.rpartition(" | ")
+            tries = [f"{head} · {text} | {tail}", f"{head} · {text}"]
+        else:
+            tries = [f"{title} · {text}"]
+        for new in tries:
+            if len(new) <= limit:
+                return new
+    return title
+
+
+def add_angle_to_title(meta_path, angle):
+    """Put the angle into the metadata file's title. Never raises."""
+    try:
+        with open(meta_path, encoding="utf-8") as f:
+            meta = json.load(f)
+        new = with_angle(meta["title"], angle)
+        if new == meta["title"]:
+            return False
+        meta["title"], meta["title_angle"] = new, angle
+        with open(meta_path, "w", encoding="utf-8") as f:
+            json.dump(meta, f, ensure_ascii=False, indent=2)
+        print(f"  + title: {new}")
+        return True
+    except Exception as e:  # noqa: BLE001
+        print(f"  (title angle skipped: {e})")
+        return False
+
+
 BANNED = re.compile(r"\b(heal|cure|treat|therap|anxiety|insomnia|baby|babies|kids?|children)\w*",
                     re.I)

@@ -83,3 +83,49 @@ def test_both_producers_add_the_notes_before_the_ai_paragraph():
     for f in ("scripts/channel_kit.py", "scripts/produce.py"):
         src = open(os.path.join(REPO, f), encoding="utf-8").read()
         assert src.index("production_notes.add_to_metadata") < src.index("llm_copy.enrich_metadata"), f
+
+
+def test_titles_get_the_pictures_own_mood_and_stay_valid():
+    titles = set()
+    for folder in ("resonance", "manor", "aether", "hearth", "horizon", "sanctuary", "scripts"):
+        T = _themes(folder)
+        for th in T.THEMES[:3]:
+            for vol in range(1, 25):
+                for fmt in ("short", "long"):
+                    if folder == "scripts":              # the main channel has its own builder
+                        import make_metadata as MM
+                        base = MM.build_metadata(th, fmt, T.long_hours_for(th["key"]), vol)["title"]
+                    else:
+                        base = K.build_metadata(T, th, fmt, volume=vol)["title"]
+                    new = N.with_angle(base, N.title_angle(PB.prompt_for(th, "calm lake", vol, 1), vol * 977))
+                    assert len(new) <= 100, new
+                    assert f"Vol. {vol}" in new, new
+                    assert (fmt == "short") == new.endswith(" #shorts"), new
+                    assert not N.BANNED.search(new), new
+                    assert new.split(" Vol. ")[0] == base.split(" Vol. ")[0]       # theme name stays first
+                    if fmt == "short" and folder == "resonance":
+                        titles.add((th["key"], new))
+    assert len(titles) == 3 * 24                      # a distinct title for every Short of a theme
+    assert N.with_angle("Plain title", None) == "Plain title"
+
+
+def test_long_title_swaps_its_generic_tail_for_the_mood_when_full():
+    t = "Crown Light Vol. 4 ✨ 14 Minute 963 Hz Crown Chakra Sound Bath for Deep Meditation | Visualizer"
+    assert N.with_angle(t, "Gentle Fog & Soft Glow") == (
+        "Crown Light Vol. 4 ✨ 14 Minute 963 Hz Crown Chakra Sound Bath for Deep Meditation · Gentle Fog & Soft Glow")[:100] \
+        or len(N.with_angle(t, "Gentle Fog & Soft Glow")) <= 100
+    out = N.with_angle(t, "Gentle Fog & Soft Glow")
+    assert out != t and "Gentle Fog" in out and len(out) <= 100
+    assert N.with_angle("x" * 99, "Soft Glow") == "x" * 99      # nothing fits -> untouched
+
+
+def test_title_angle_comes_only_from_a_known_picture():
+    assert N.title_angle("some other prompt", 5) is None
+    assert N.title_angle(PB.prompt_for(THEME, "calm lake", 2, 1), 5)
+    assert N.title_terms(PB.prompt_for(THEME, "calm lake", 2, 1)).keys() == {"time", "weather", "light"}
+
+
+def test_both_producers_add_the_title_angle():
+    for f in ("scripts/channel_kit.py", "scripts/produce.py"):
+        src = open(os.path.join(REPO, f), encoding="utf-8").read()
+        assert "production_notes.add_angle_to_title" in src, f
