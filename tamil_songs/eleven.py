@@ -18,6 +18,16 @@ def make_music(requests, song: dict, key: str) -> bytes:
     return r.content
 
 
+def make_plan_music(requests, plan: dict, key: str) -> bytes:
+    """Instrumental music (mp3 bytes) from a composition plan (story.music_plan)."""
+    r = requests.post(f"{S.API}/music", params={"output_format": "mp3_44100_128"},
+                      headers={"xi-api-key": key},
+                      json={"composition_plan": plan, "model_id": S.MUSIC_MODEL}, timeout=900)
+    if r.status_code != 200:
+        raise RuntimeError(f"music HTTP {r.status_code}: {r.text[:300]}")
+    return r.content
+
+
 def _stt(requests, path: str, key: str, timestamps: bool = False) -> dict:
     data = {"model_id": S.STT_MODEL, "language_code": "tam"}
     if timestamps:

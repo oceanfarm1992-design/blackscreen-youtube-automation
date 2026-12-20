@@ -301,21 +301,22 @@ def _level(lufs: float, peak: float = -2.0) -> str:
     return f"loudnorm=I={lufs}:TP={peak}:LRA=11,aresample=48000"
 
 
-def audio_graph(D: float, has_music: bool) -> str:
+def audio_graph(D: float, has_music: bool, music_lufs: float = MUSIC_LUFS) -> str:
     """ffmpeg filter graph: input 1 = voice wav, input 2 = music -> [a]."""
     voice = f"[1:a]aresample=48000,pan=stereo|c0=c0|c1=c0,{_level(VOICE_LUFS)}"
     final = f"{_level(FINAL_LUFS, -1.5)}[a]"
     if not has_music:
         return f"{voice},{final}"
     return (f"{voice},asplit=2[v1][v2];"
-            f"[2:a]aresample=48000,atrim=0:{D:.2f},{_level(MUSIC_LUFS)},"
+            f"[2:a]aresample=48000,atrim=0:{D:.2f},{_level(music_lufs)},"
             f"afade=t=in:d=1.5,afade=t=out:st={max(D - 2.5, 0):.2f}:d=2.5[m];"
             f"[m][v1]sidechaincompress=threshold={DUCK_THRESHOLD}:ratio={DUCK_RATIO}"
             f":attack=40:release=400[md];"
             f"[v2][md]amix=inputs=2:duration=first:normalize=0,{final}")
 
 
-def render(picture, depth, lines, takes, sr, music, out_path, seed, topic="neutral", log=print):
+def render(picture, depth, lines, takes, sr, music, out_path, seed, topic="neutral", log=print,
+           music_lufs=MUSIC_LUFS):
     """takes: one float32 voice array per line (at `sr`); music: path or None."""
     spans, D = timeline([len(a) / sr for a in takes])
     tmp = os.path.dirname(os.path.abspath(out_path))
@@ -325,7 +326,7 @@ def render(picture, depth, lines, takes, sr, music, out_path, seed, topic="neutr
            "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-", "-i", voice_wav]
     if music:
         cmd += ["-i", music]
-    cmd += ["-filter_complex", audio_graph(D, bool(music)), "-map", "0:v", "-map", "[a]", "-t", f"{D:.2f}",
+    cmd += ["-filter_complex", audio_graph(D, bool(music), music_lufs), "-map", "0:v", "-map", "[a]", "-t", f"{D:.2f}",
             "-c:v", "libx264", "-preset", "medium", "-crf", "19", "-profile:v", "high",
             "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart",
             out_path]

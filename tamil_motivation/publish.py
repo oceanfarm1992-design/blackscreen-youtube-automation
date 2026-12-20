@@ -48,8 +48,13 @@ def scripts_left(scripts: list, day: date, fallback_days=()) -> int:
     return max(len(scripts) - SP.script_index(day, TAMIL_START, fallback_days) - 1, 0)
 
 
+STORY_TITLE_SUFFIX = " | Tamil Motivational Story #shorts"
+STORY_TAGS = ["tamil short story", "tamil motivational story", "தமிழ் சிறுகதை", "motivational story tamil"]
+
+
 def metadata(script: dict) -> dict:
-    title = f"{script['hook']}{TITLE_SUFFIX}"
+    story = script.get("kind") == "story"
+    title = f"{script['hook']}{STORY_TITLE_SUFFIX if story else TITLE_SUFFIX}"
     body = "\n".join(script["lines"])
     tags_line = " ".join([script["hashtag"]] + HASHTAGS)
     description = (f"{body}\n\n"
@@ -58,10 +63,10 @@ def metadata(script: dict) -> dict:
                    f"{SUBSCRIBE_LINE}\n\n"
                    f"{DISCLOSURE}\n\n{tags_line}")
     return {"title": title[:100], "description": description[:4900],
-            "tags": TAGS + [script["theme_en"].lower() + " tamil"]}
+            "tags": (STORY_TAGS if story else []) + TAGS + [script["theme_en"].lower() + " tamil"]}
 
 
-def upload_youtube(video_path: str, meta: dict, log=print) -> str:
+def upload_youtube(video_path: str, meta: dict, log=print, privacy: str = "public") -> str:
     """Public upload with the synthetic-media flag. Skips (returns "") if a
     video with this exact title is already on the channel -- a retried run
     never posts twice."""
@@ -71,7 +76,7 @@ def upload_youtube(video_path: str, meta: dict, log=print) -> str:
         log(f"already on the channel, not uploading again: {meta['title']}")
         return ""
     return U.upload_video(yt, video_path, meta["title"], meta["description"], meta["tags"],
-                          category_id=CATEGORY, privacy="public", synthetic=True)
+                          category_id=CATEGORY, privacy=privacy, synthetic=True)
 
 
 def upload_facebook(video_path: str, meta: dict, env=None) -> str:

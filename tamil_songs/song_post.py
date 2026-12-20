@@ -43,6 +43,15 @@ THEMES = [
 ]
 
 
+# What the every-third-day slot posts. Songs ran 2026-12-07..19; from STORY_START it is a
+# narrated short story over sad music (the song code stays, switched off).
+STORY_START = date(2026, 12, 22)
+
+
+def slot_kind(day: date) -> str:
+    return "story" if day >= STORY_START else "song"
+
+
 def is_song_day(day: date) -> bool:
     return day >= SONG_START and (day - SONG_START).days % SONG_EVERY == 0
 
