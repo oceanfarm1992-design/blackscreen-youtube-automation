@@ -222,8 +222,9 @@ def _refill(day_iso: str, log) -> None:
 
 @app.function(image=writer_image, secrets=[modal.Secret.from_name("Facebook")],
               volumes={AUTO_DIR: auto_volume}, cpu=0.25, timeout=1800)
-def refill_stories(day_iso: str, force: bool = False) -> dict:
+def refill_stories(day_iso: str, force: bool = False, reset: bool = False) -> dict:
     """GPT writes the next short stories (checked in code) into the story bank.
+    reset: first throw away the stories not yet posted (to rewrite them under new rules).
     Prints what it wrote (modal run shows output, not return values)."""
     import story as ST
     import story_writer as SW
@@ -232,6 +233,8 @@ def refill_stories(day_iso: str, force: bool = False) -> dict:
     from openai import OpenAI
     auto_volume.reload()
     bank, posted = SP.load_json(STORY_BANK, []), SP.load_json(STORIES_POSTED, [])
+    if reset:
+        bank = [b for b in bank if b["id"] in set(posted)]
     if ST.stories_left(bank, posted) > ST.REFILL_WHEN_LEFT and not force:
         return {"status": "not needed", "left": ST.stories_left(bank, posted)}
     client = OpenAI(api_key=os.environ[W.OPENAI_KEY_ENV].strip())
@@ -242,7 +245,7 @@ def refill_stories(day_iso: str, force: bool = False) -> dict:
 
     entries = SW.story_batch(ask, _load_scripts(), bank, approved=f"auto-{day_iso}",
                              count=ST.REFILL_COUNT)
-    if entries:
+    if entries or reset:
         SP.save_json(STORY_BANK, bank + entries)
         auto_volume.commit()
     for e in entries:

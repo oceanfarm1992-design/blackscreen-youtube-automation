@@ -18,8 +18,8 @@ from typing import Callable, Optional
 
 import writer as W
 
-STORY_MIN_LINES, STORY_MAX_LINES = 7, 9
-STORY_MIN_CHARS, STORY_MAX_CHARS = 380, 800    # all body lines together: ~45-65 s spoken
+STORY_MIN_LINES, STORY_MAX_LINES = 7, 8
+STORY_MIN_CHARS, STORY_MAX_CHARS = 400, 620    # all body lines together: the whole video ~55-64 s
 BATCH_SIZE = 5
 
 SYSTEM = (
@@ -28,11 +28,13 @@ SYSTEM = (
     "emotional piano music.\n"
     "Rules:\n"
     f"- {STORY_MIN_LINES} to {STORY_MAX_LINES} lines, each ONE short spoken sentence "
-    "(at most about 110 characters) ending with . or ! or ?\n"
+    "(at most about 85 characters) ending with . or ! or ?; the whole story at most about 580 "
+    "characters, so keep every line brief\n"
     "- Shape: (1) an ordinary adult in one real place and moment, with a concrete image; "
     "(2) their hardship, told honestly and tenderly, not melodramatic; (3) the lowest moment; "
-    "(4) one small turn or act of courage; (5) the last line is a quiet lesson spoken to the "
-    "viewer in the respectful -ங்கள் form.\n"
+    "(4) one small turn or act of courage; (5) the LAST line is a quiet lesson spoken straight to the "
+    "viewer in the respectful -ங்கள் form (for example ... நினைவில் வையுங்கள்.) -- never "
+    "end on the story's own action.\n"
     "- Mood: sad and tender at first, hopeful at the end.\n"
     "- Simple, warm, everyday spoken Tamil in Tamil script only: no English words, no Latin "
     "letters, no digits (write any number as a Tamil word).\n"
@@ -93,6 +95,8 @@ def problems(draft: Optional[dict], existing: list) -> list:
             out.append(f"line {i}: repeats an earlier script or story")
     if len(set(lines)) != len(lines):
         out.append("repeated line")
+    if lines and "ங்கள்" not in lines[-1]:
+        out.append("the last line must be a lesson spoken to the viewer (respectful -ங்கள் form)")
     total = sum(len(line) for line in lines)
     if not STORY_MIN_CHARS <= total <= STORY_MAX_CHARS:
         out.append(f"{total} characters (too {'short' if total < STORY_MIN_CHARS else 'long'} for ~55 s)")

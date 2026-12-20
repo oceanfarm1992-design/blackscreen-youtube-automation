@@ -3,7 +3,7 @@ name: modal-tools
 # Light checks that run on Modal (nothing is rendered or posted here):
 #   tiktok_check -- does the Zernio key work, which TikTok account will be used?
 #   tiktok_test  -- post today's motivational Short to TikTok only (once per day)
-#   story_preview -- GPT writes the next 5 short stories into the story bank (printed in the log)
+#   story_preview -- GPT rewrites the next 5 short stories (unposted ones are replaced; printed in the log)
 #   story_test    -- make the next story exactly as a story day would and upload it PRIVATE to
 #                    YouTube for review (nothing else posted, the story is not used up)
 # Runs when tools/run-tiktok-check or tools/run-tiktok-test changes on modal-live
@@ -52,7 +52,7 @@ jobs:
           case "$TOOL" in
             tiktok_check) modal run tamil_app.py::tiktok_check ;;
             tiktok_test) modal run tamil_app.py::tiktok_test --day-iso "$(date -u +%F)" ;;
-            story_preview) modal run tamil_app.py::refill_stories --day-iso "$(date -u +%F)" --force ;;
+            story_preview) modal run tamil_app.py::refill_stories --day-iso "$(date -u +%F)" --force --reset ;;
             story_test) modal run tamil_app.py::story_test --day-iso "$(date -u +%F)" ;;
             *) echo "unknown tool"; exit 1 ;;
           esac
