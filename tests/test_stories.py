@@ -27,6 +27,12 @@ LINES = [
 GOOD = {"lines": LINES, "hook": "முருகனின் ஆட்டோ 🛺", "hashtag": "#நம்பிக்கை"}
 
 
+def as_reply(lines, hook="முருகனின் ஆட்டோ 🛺", tag="#நம்பிக்கை"):
+    """What GPT answers: the story lines, and the lesson as its own field."""
+    return json.dumps({"lines": lines[:-1], "lesson": lines[-1], "hook": hook, "hashtag": tag},
+                      ensure_ascii=False)
+
+
 def test_a_good_story_passes_and_gets_the_sign_off():
     assert SW.problems(GOOD, []) == [], SW.problems(GOOD, [])
     assert 400 <= sum(map(len, LINES)) <= 620
@@ -58,10 +64,10 @@ def test_story_batch_writes_checks_and_skips_bad_ideas():
             return ideas
         calls["n"] += 1
         if "person 1" in text:                              # this idea always comes out unusable
-            return json.dumps({"lines": ["Hello."], "hook": "x", "hashtag": "#x"}, ensure_ascii=False)
+            return json.dumps({"lines": ["Hello."], "lesson": "Bye.", "hook": "x", "hashtag": "#x"}, ensure_ascii=False)
         n = int(text.split("person ")[1].split(")")[0])
         word = ["அன்று", "இன்று", "அப்போது", "பிறகு", "மெதுவாக", "திடீரென", "அமைதியாக", "கடைசியாக"][n]
-        return json.dumps(dict(GOOD, lines=[f"{word} {l}" for l in LINES]), ensure_ascii=False)
+        return as_reply([f"{word} {l}" for l in LINES])
 
     out = SW.story_batch(ask, [], [], "auto-test", count=4, log=lambda *_: None)
     assert len(out) == 4 and [e["id"] for e in out] == ["s01-01", "s01-02", "s01-03", "s01-04"]
@@ -126,3 +132,13 @@ def test_story_tools_are_wired_into_the_workflow():
     for needle in ("tools/run-story-preview", "tools/run-story-test", "story_preview", "story_test",
                    "refill_stories", "--force"):
         assert needle in wf, needle
+
+
+def test_the_lesson_is_its_own_field_added_as_the_last_line():
+    d = SW.parse_story(as_reply(LINES))
+    assert d["lines"] == LINES
+    assert json.loads(SW._story_json(d))["lesson"] == LINES[-1]
+    no_lesson = json.dumps({"lines": LINES[:-1], "hook": "x 🛺", "hashtag": "#x"}, ensure_ascii=False)
+    assert SW.parse_story(no_lesson)["lines"] == LINES[:-1]          # then the lesson check rejects it
+    assert any("lesson" in p for p in SW.problems(SW.parse_story(no_lesson), []))
+    assert '"lesson"' in SW.SYSTEM and '"lesson"' in SW.story_prompt({"theme_ta": "x", "theme_en": "y"})[1]["content"]

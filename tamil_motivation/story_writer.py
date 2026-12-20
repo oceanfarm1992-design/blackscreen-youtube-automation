@@ -13,6 +13,7 @@ draft as a Tamil editor -> problems() rejects anything off the rules (retry,
 best draft kept) -> to_entry() adds the sign-off. Failing ideas are skipped,
 never posted.
 """
+import json
 import re
 from typing import Callable, Optional
 
@@ -27,14 +28,15 @@ SYSTEM = (
     "\"உங்கள் இலக்கை நோக்கி\". Each story is spoken aloud in about 55 seconds over sad, "
     "emotional piano music.\n"
     "Rules:\n"
-    f"- {STORY_MIN_LINES} to {STORY_MAX_LINES} lines, each ONE short spoken sentence "
-    "(at most about 85 characters) ending with . or ! or ?; the whole story at most about 580 "
-    "characters, so keep every line brief\n"
-    "- Shape: (1) an ordinary adult in one real place and moment, with a concrete image; "
-    "(2) their hardship, told honestly and tenderly, not melodramatic; (3) the lowest moment; "
-    "(4) one small turn or act of courage; (5) the LAST line is a quiet lesson spoken straight to the "
-    "viewer in the respectful -ங்கள் form (for example ... நினைவில் வையுங்கள்.) -- never "
-    "end on the story's own action.\n"
+    f"- \"lines\": {STORY_MIN_LINES - 1} to {STORY_MAX_LINES - 1} story lines, each ONE short spoken "
+    "sentence (at most about 80 characters) ending with . or ! or ?; the whole story, lesson "
+    "included, at most about 580 characters, so keep every line brief.\n"
+    "- Shape of the lines: (1) an ordinary adult in one real place and moment, with a concrete "
+    "image; (2) their hardship, told honestly and tenderly, not melodramatic; (3) the lowest "
+    "moment; (4) one small turn or act of courage.\n"
+    "- \"lesson\": a SEPARATE field: one quiet sentence spoken straight to the viewer in the "
+    "respectful -ங்கள் form (for example: ... என்பதை நினைவில் வையுங்கள்.). It is added as the "
+    "last line.\n"
     "- Mood: sad and tender at first, hopeful at the end.\n"
     "- Simple, warm, everyday spoken Tamil in Tamil script only: no English words, no Latin "
     "letters, no digits (write any number as a Tamil word).\n"
@@ -53,8 +55,9 @@ REVIEW = (
     "You are a careful Tamil editor and storyteller. Check this story line by line: fix every "
     "spelling or grammar mistake, every invented or wrong word, every line whose meaning is "
     "unclear or illogical, anything that sounds unnatural when spoken, and any place the story "
-    "loses its sad-then-hopeful shape. Keep the idea, the person and the number of lines. Reply "
-    'with the corrected story as JSON: {"lines": [...], "hook": "...", "hashtag": "#..."}'
+    "loses its sad-then-hopeful shape. Keep the idea, the person and the number of lines; the "
+    "\"lesson\" stays a separate sentence to the viewer in the -ங்கள் form. Reply with the "
+    'corrected story as JSON: {"lines": [...], "lesson": "...", "hook": "...", "hashtag": "#..."}'
 )
 
 
@@ -71,13 +74,34 @@ def idea_prompt(existing: list, count: int) -> list:
 
 def story_prompt(idea: dict) -> list:
     user = (f"Write ONE new story about: {idea['theme_ta']} ({idea['theme_en']}).\n"
-            'Reply as JSON: {"lines": ["...", ...], "hook": "short title with one emoji", '
-            '"hashtag": "#tamilword"}')
+            'Reply as JSON: {"lines": ["...", ...], "lesson": "one sentence to the viewer", '
+            '"hook": "short title with one emoji", "hashtag": "#tamilword"}')
     return [{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}]
 
 
+def parse_story(text: str) -> Optional[dict]:
+    """The story as a script draft: its lines, then the lesson as the last line."""
+    draft = W.parse_script(text)
+    if not draft:
+        return None
+    raw = W._json_part(text, "{", "}")
+    try:
+        lesson = str(json.loads(raw).get("lesson", "")).strip()
+    except (ValueError, AttributeError):
+        lesson = ""
+    if lesson:
+        draft["lines"] = draft["lines"] + [lesson]
+    return draft
+
+
+def _story_json(draft: dict) -> str:
+    lines = draft["lines"]
+    return json.dumps({"lines": lines[:-1], "lesson": lines[-1], "hook": draft["hook"],
+                       "hashtag": draft["hashtag"]}, ensure_ascii=False)
+
+
 def review_prompt(draft: dict, idea: dict) -> list:
-    user = f"Story idea: {idea['theme_ta']} ({idea['theme_en']}).\nStory:\n{W._draft_json(draft)}"
+    user = f"Story idea: {idea['theme_ta']} ({idea['theme_en']}).\nStory:\n{_story_json(draft)}"
     return [{"role": "system", "content": REVIEW}, {"role": "user", "content": user}]
 
 
@@ -112,10 +136,10 @@ def _one_story(ask: Callable, idea: dict, existing: list, tries: int):
     """(draft, problems) of the best of up to `tries` written-and-corrected drafts."""
     best = None
     for _ in range(tries):
-        first = W.parse_script(ask(story_prompt(idea)))
+        first = parse_story(ask(story_prompt(idea)))
         if not first:
             continue
-        fixed = W.parse_script(ask(review_prompt(first, idea))) or first
+        fixed = parse_story(ask(review_prompt(first, idea))) or first
         probs = problems(fixed, existing)
         if best is None or len(probs) < len(best[1]):
             best = (fixed, probs)
