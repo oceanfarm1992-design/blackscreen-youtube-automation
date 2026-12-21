@@ -114,7 +114,7 @@ def test_key_names():
 
 def test_tamil_app_posts_to_tiktok_after_facebook_and_only_after_youtube():
     src = open(os.path.join(REPO, "tamil_app.py"), encoding="utf-8").read()
-    assert src.count("TT.post_video(") == 4          # Shorts, songs, stories, and the one-off test post
+    assert src.count("TT.post_video(") == 5          # Shorts, songs, stories, the one-off test post, and the story re-post
     assert src.index("P.upload_facebook(out, meta)") < src.index("TT.post_video(out, meta, \"short\"")
     assert "def tiktok_check" in src and "_tiktok_secrets()" in src
     assert src.count("if video_id") >= 4                                  # no cross-posting a skipped duplicate

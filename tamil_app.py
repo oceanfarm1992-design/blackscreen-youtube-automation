@@ -508,6 +508,60 @@ def story_mark_posted(story_id: str) -> dict:
     return res
 
 
+STORY_SOCIAL_DONE = f"{AUTO_DIR}/story_social_done.json"
+
+
+@app.function(image=render_image, secrets=PUBLISH_SECRETS + [SONG_SECRET] + _tiktok_secrets(),
+              volumes={PICTURE_DIR: pictures, MUSIC_DIR: music, AUTO_DIR: auto_volume},
+              cpu=4.0, memory=8192, timeout=3600)
+def story_social(story_id: str, day_iso: str) -> dict:
+    """A story that is already on YouTube (the owner made the review copy public):
+    make it again and post it to Facebook and TikTok ONLY. Once per story."""
+    import logging
+    import tempfile
+
+    import eleven as E
+    import publish as P
+    import requests
+    import song_post as SP
+    import songs as S
+    import story as ST
+    logging.basicConfig(level=logging.INFO)
+    log = logging.getLogger("tamil").info
+    day = date.fromisoformat(day_iso)
+    auto_volume.reload()
+    done = SP.load_json(STORY_SOCIAL_DONE, {})
+    if story_id in done:
+        res = {"status": "already posted", "story": story_id, **done[story_id]}
+        print("STORY_SOCIAL " + json.dumps(res, ensure_ascii=False))
+        return res
+    story = next((b for b in SP.load_json(STORY_BANK, []) if b["id"] == story_id), None)
+    if not story:
+        res = {"status": "unknown story", "story": story_id}
+        print("STORY_SOCIAL " + json.dumps(res, ensure_ascii=False))
+        return res
+    with tempfile.TemporaryDirectory() as d:
+        track, sad = None, False
+        try:
+            mp3 = os.path.join(d, "sad.mp3")
+            with open(mp3, "wb") as fh:
+                fh.write(E.make_plan_music(requests, ST.music_plan(day.toordinal()), S.api_key(os.environ)))
+            track, sad = mp3, True
+        except Exception as e:  # noqa: BLE001
+            log(f"sad music failed ({type(e).__name__}: {e}); using the library music")
+        out = os.path.join(d, "story.mp4")
+        _make(story, day, out, track=track, music_lufs=ST.MUSIC_LUFS if sad else None)
+        meta = P.metadata(story)
+        fb = P.upload_facebook(out, meta)
+        tt = TT.post_video(out, meta, "short", log=log)
+    done[story_id] = {"facebook": str(fb), "tiktok": str(tt), "day": day_iso}
+    SP.save_json(STORY_SOCIAL_DONE, done)
+    auto_volume.commit()
+    res = {"status": "posted", "story": story_id, "facebook": str(fb), "tiktok": str(tt), "sad_music": sad}
+    print("STORY_SOCIAL " + json.dumps(res, ensure_ascii=False))
+    return res
+
+
 @app.function(image=render_image, secrets=PUBLISH_SECRETS + [SONG_SECRET] + _tiktok_secrets(),
               volumes={PICTURE_DIR: pictures, MUSIC_DIR: music, AUTO_DIR: auto_volume},
               cpu=4.0, memory=8192, timeout=3600)
