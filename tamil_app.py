@@ -486,6 +486,28 @@ def daily(day_iso: str) -> dict:
 TIKTOK_TEST_DONE = f"{AUTO_DIR}/tiktok_test_done.json"
 
 
+@app.function(image=writer_image, volumes={AUTO_DIR: auto_volume}, cpu=0.25, timeout=300)
+def story_mark_posted(story_id: str) -> dict:
+    """Record a story as already posted (for example a review copy the owner made
+    public by hand), so the story days move on to the next one."""
+    import song_post as SP
+    import story as ST
+    auto_volume.reload()
+    bank, posted = SP.load_json(STORY_BANK, []), SP.load_json(STORIES_POSTED, [])
+    if story_id not in {b["id"] for b in bank}:
+        res = {"status": "unknown story", "story": story_id}
+    else:
+        if story_id not in posted:
+            posted.append(story_id)
+            SP.save_json(STORIES_POSTED, posted)
+            auto_volume.commit()
+        nxt = ST.next_story(bank, posted)
+        res = {"status": "marked posted", "story": story_id, "next": nxt and nxt["id"],
+               "left": ST.stories_left(bank, posted)}
+    print("STORY_MARKED " + json.dumps(res, ensure_ascii=False))
+    return res
+
+
 @app.function(image=render_image, secrets=PUBLISH_SECRETS + [SONG_SECRET] + _tiktok_secrets(),
               volumes={PICTURE_DIR: pictures, MUSIC_DIR: music, AUTO_DIR: auto_volume},
               cpu=4.0, memory=8192, timeout=3600)

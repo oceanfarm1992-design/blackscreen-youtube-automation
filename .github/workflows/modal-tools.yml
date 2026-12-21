@@ -4,6 +4,7 @@ name: modal-tools
 #   tiktok_check -- does the Zernio key work, which TikTok account will be used?
 #   tiktok_test  -- post today's motivational Short to TikTok only (once per day)
 #   story_preview -- GPT rewrites the next 5 short stories (unposted ones are replaced; printed in the log)
+#   story_mark_posted -- record the story id in tools/mark-story-posted as already posted
 #   story_test    -- make the next story exactly as a story day would and upload it PRIVATE to
 #                    YouTube for review (nothing else posted, the story is not used up)
 # Runs when tools/run-tiktok-check or tools/run-tiktok-test changes on modal-live
@@ -12,13 +13,13 @@ name: modal-tools
 on:
   push:
     branches: [modal-live]
-    paths: ["tools/run-tiktok-check", "tools/run-tiktok-test", "tools/run-story-preview", "tools/run-story-test"]
+    paths: ["tools/run-tiktok-check", "tools/run-tiktok-test", "tools/run-story-preview", "tools/run-story-test", "tools/mark-story-posted"]
   workflow_dispatch:
     inputs:
       tool:
         description: "Which check to run"
         type: choice
-        options: [tiktok_check, tiktok_test, story_preview, story_test]
+        options: [tiktok_check, tiktok_test, story_preview, story_test, story_mark_posted]
         default: tiktok_check
 
 permissions:
@@ -44,7 +45,8 @@ jobs:
         run: |
           if [ -z "$TOOL" ]; then      # a push: the trigger file that changed says which tool
             CHANGED="$(git diff --name-only HEAD~1 HEAD)"
-            if echo "$CHANGED" | grep -q "tools/run-story-test"; then TOOL=story_test
+            if echo "$CHANGED" | grep -q "tools/mark-story-posted"; then TOOL=story_mark_posted
+            elif echo "$CHANGED" | grep -q "tools/run-story-test"; then TOOL=story_test
             elif echo "$CHANGED" | grep -q "tools/run-story-preview"; then TOOL=story_preview
             elif echo "$CHANGED" | grep -q "tools/run-tiktok-test"; then TOOL=tiktok_test
             else TOOL=tiktok_check; fi
@@ -54,5 +56,6 @@ jobs:
             tiktok_test) modal run tamil_app.py::tiktok_test --day-iso "$(date -u +%F)" ;;
             story_preview) modal run tamil_app.py::refill_stories --day-iso "$(date -u +%F)" --force --reset ;;
             story_test) modal run tamil_app.py::story_test --day-iso "$(date -u +%F)" ;;
+            story_mark_posted) modal run tamil_app.py::story_mark_posted --story-id "$(tr -d '[:space:]' < tools/mark-story-posted)" ;;
             *) echo "unknown tool"; exit 1 ;;
           esac

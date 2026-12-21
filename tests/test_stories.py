@@ -142,3 +142,11 @@ def test_the_lesson_is_its_own_field_added_as_the_last_line():
     assert SW.parse_story(no_lesson)["lines"] == LINES[:-1]          # then the lesson check rejects it
     assert any("lesson" in p for p in SW.problems(SW.parse_story(no_lesson), []))
     assert '"lesson"' in SW.SYSTEM and '"lesson"' in SW.story_prompt({"theme_ta": "x", "theme_en": "y"})[1]["content"]
+
+
+def test_a_review_copy_made_public_by_hand_can_be_marked_posted():
+    src = open(os.path.join(REPO, "tamil_app.py"), encoding="utf-8").read()
+    body = src[src.index("def story_mark_posted"):src.index("def story_test")]
+    assert "STORIES_POSTED" in body and "unknown story" in body and "ST.next_story" in body
+    wf = open(os.path.join(REPO, ".github", "workflows", "modal-tools.yml")).read()
+    assert "tools/mark-story-posted" in wf and "story_mark_posted" in wf
